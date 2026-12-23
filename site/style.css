@@ -90,6 +90,7 @@ h2,
 h3,
 p,
 ol,
+ul,
 pre,
 blockquote {
   margin: 0;
@@ -112,7 +113,8 @@ h3 {
   font-size: 16px;
   font-weight: 600;
 }
-ol {
+ol,
+ul {
   list-style: none;
 }
 svg {
@@ -202,6 +204,7 @@ button {
   height: 1px;
 }
 .rule b,
+.rows > b,
 .clients > b {
   width: 27px;
   height: 27px;
@@ -209,7 +212,8 @@ button {
     linear-gradient(var(--ink), var(--ink)) center / 27px 1px no-repeat,
     linear-gradient(var(--ink), var(--ink)) center / 1px 27px no-repeat;
 }
-.rule b {
+.rule b,
+.rows > b {
   position: absolute;
   top: -13px;
   left: calc(var(--edge) - 13px);
@@ -426,15 +430,47 @@ svg.slot {
   clip-path: inset(0 0 -20px);
 }
 .copy.big {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: 1fr auto;
+  gap: 18px 16px;
   padding: var(--pad);
-  min-height: 180px;
-  align-items: flex-end;
+  min-height: 200px;
+  align-items: end;
   font-size: clamp(20px, 1.75vw, 27px);
   line-height: 1.15;
 }
-.copy.big svg {
+.copy.big > svg {
   width: 30px;
   height: 30px;
+}
+/* What gets copied. Once it is, this says where it goes, and the two trade places like the labels do. */
+.what {
+  grid-area: 1 / 1 / 2 / 3;
+  align-self: start;
+  display: grid;
+  overflow: clip;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.what b {
+  grid-area: 1 / 1;
+  font-weight: 400;
+  text-wrap: balance;
+  transition: transform var(--move) var(--ease);
+}
+.what b:first-child {
+  font: clamp(12.5px, 0.98vw, 15px) / 1.6 Code;
+}
+.what b:last-child,
+.done .what b:first-child {
+  transform: translateY(-105%);
+}
+.what b:last-child {
+  transform: translateY(105%);
+}
+.done .what b:last-child {
+  transform: none;
 }
 
 /* Hero */
@@ -472,7 +508,7 @@ svg.slot {
   padding-left: calc(var(--pad) - 0.034em);
   font-size: min(
     (min(100vw - 2 * var(--edge), 1760px) - 2 * var(--pad)) * var(--fill) / 4.41,
-    (100svh - 394px) / 1.765,
+    (100svh - 414px) / 1.765,
     520px
   );
   line-height: 0.867;
@@ -616,13 +652,26 @@ svg.slot {
   visibility: hidden;
 }
 .plate .cells {
-  min-height: 180px;
+  min-height: 200px;
 }
 .pitch {
   padding: var(--pad);
   font-size: clamp(18px, 1.5vw, 23px);
   line-height: 1.34;
   text-wrap: pretty;
+}
+.pitch strong {
+  font-weight: 600;
+}
+.pitch strong span {
+  display: inline-block;
+}
+.pitch p + p {
+  margin-top: 0.5em;
+}
+.pitch .plain {
+  margin-top: 0.9em;
+  font-size: 16px;
 }
 .hint {
   text-wrap: balance;
@@ -660,14 +709,20 @@ svg.slot {
 }
 /* The largest button on the page: the sheets in one corner, the words in the other. */
 .paste .copy {
-  flex-direction: column-reverse;
-  align-items: flex-start;
+  grid-template-rows: auto 1fr auto;
   font-size: clamp(24px, 2.3vw, 38px);
 }
-.paste .copy svg {
-  align-self: flex-end;
+.paste .copy > span {
+  grid-area: 3 / 1 / 4 / 3;
+}
+.paste .copy > svg {
+  grid-area: 1 / 2;
   width: clamp(44px, 4.4vw, 72px);
   height: auto;
+}
+.paste .what {
+  grid-area: 2 / 1 / 3 / 3;
+  align-self: end;
 }
 .clients {
   --cols: 6;
@@ -833,6 +888,100 @@ pre {
   overflow-wrap: anywhere;
 }
 
+/* Prompts to copy. A line wears the typeface it asks for, and pointing at it makes it one large button. */
+.say {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+}
+.say > * {
+  min-width: 0;
+  padding-inline: var(--pad);
+}
+.asks .say {
+  padding-bottom: calc(var(--air) * 0.6);
+}
+.asks {
+  padding-bottom: var(--air);
+}
+.rows {
+  position: relative;
+  --y: 0px;
+}
+.rows > b {
+  z-index: 1;
+  top: calc(var(--y) - 14px);
+  pointer-events: none;
+  transition:
+    top var(--cross) var(--ease),
+    transform var(--cross) var(--ease);
+  --rest: 0;
+}
+.ask .frame {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  transition:
+    background-color var(--quick),
+    color var(--quick);
+}
+.ask p {
+  min-width: 0;
+  /* No line of the sheet runs through the words. */
+  margin-inline: 1px;
+  padding: calc(var(--pad) * 1.15) var(--pad);
+  background: var(--paper);
+  font:
+    400 calc(clamp(24px, 3.3vw, 58px) * var(--size, 1)) / 1.1 var(--own, Headline),
+    Headline;
+  text-wrap: balance;
+  transition: background-color var(--quick);
+}
+#own p {
+  font-family: var(--live), Headline;
+  font-size: calc(clamp(24px, 3.3vw, 58px) * var(--fit, 1));
+}
+#own code {
+  display: block;
+  margin-top: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--dim);
+}
+.ask button {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: calc(var(--pad) * 1.15) var(--pad);
+  color: var(--dim);
+  font-weight: 600;
+}
+.ask button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.ask button svg {
+  width: 20px;
+  height: 20px;
+}
+.ask button:focus-visible {
+  outline: 0;
+}
+.ask button:focus-visible::after {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.ask:has(.done) .frame {
+  background: var(--ink);
+  color: var(--paper);
+}
+.ask:has(.done) :is(p, button, #own code) {
+  background: none;
+  color: inherit;
+}
+
 /* Talk */
 .split {
   --side: max(var(--edge), 50vw - 880px);
@@ -931,13 +1080,7 @@ pre {
   position: relative;
 }
 .layers .say {
-  display: grid;
-  grid-template-columns: 2fr 1fr;
   padding-block: var(--air) 0;
-}
-.layers .say > * {
-  min-width: 0;
-  padding-inline: var(--pad);
 }
 .say p {
   color: var(--dim);
@@ -1337,7 +1480,7 @@ pre {
     display: none;
   }
   .cells,
-  .layers .say {
+  .say {
     grid-template-columns: 1fr;
   }
   .bar .cells {
@@ -1387,6 +1530,20 @@ pre {
     align-items: center;
     font-size: 21px;
   }
+  .copy.big {
+    gap: 10px 16px;
+    padding-block: 20px;
+  }
+  .copy.big > svg {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .what {
+    grid-area: 1 / 1;
+    font-size: 15px;
+  }
+  .what b:first-child {
+    font-size: 13px;
+  }
   .rule b.far {
     --rest: 1;
   }
@@ -1398,13 +1555,36 @@ pre {
     padding-block: 60px 32px;
   }
   .paste .copy {
-    flex-direction: row;
-    align-items: center;
+    grid-template-rows: 1fr auto;
     font-size: 21px;
   }
-  .paste .copy svg {
-    align-self: center;
+  .paste .copy > span {
+    grid-area: 2 / 1;
+  }
+  .paste .copy > svg {
+    grid-area: 1 / 2 / 3 / 3;
     width: 30px;
+  }
+  .paste .what {
+    grid-area: 1 / 1;
+  }
+  .ask .frame {
+    grid-template-columns: 1fr;
+  }
+  .ask p {
+    padding: 26px var(--pad) 0;
+    font-size: calc(clamp(24px, 7vw, 46px) * var(--size, 1));
+  }
+  #own p {
+    font-size: calc(clamp(24px, 7vw, 46px) * var(--fit, 1));
+  }
+  #own code {
+    font-size: 13px;
+  }
+  .ask button {
+    margin-inline: 1px;
+    padding: 16px var(--pad) 22px;
+    background: var(--paper);
   }
   .clients {
     --cols: 2;
@@ -1689,6 +1869,14 @@ pre {
   }
   .take:hover {
     background: var(--raised);
+  }
+  .ask:hover .frame {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .ask:hover :is(p, button, #own code) {
+    background: none;
+    color: inherit;
   }
   .reader summary:hover {
     color: var(--ink);

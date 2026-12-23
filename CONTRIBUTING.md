@@ -53,4 +53,5 @@ npm run test:speed                # frame times while a slider moves
 - **Imprint and privacy page:** the build writes them if there is a `site/operator.json` with `name`, `street`, `city`, `phone`, `email`, `taxId` and `host` (`vercel` or `cloudflare`). Git ignores that file. The texts are in `scripts/legal.mjs`. Change them whenever the site stores, loads or sends something new.
 - **Pictures** of the README and the front page: `npm run pictures`, then build the site again.
 - **Logo files** in `brand/` and the tab icons come from one drawing in `scripts/brand.mjs`.
+- **Agents** get the website as Markdown. `site/agents.js` holds the install file, the commands and the example prompts, for the page as well. `scripts/agents.mjs` writes the files, and `site/public/vercel.json` decides who gets which. A new page has to be added there, or agents see a 404. Check the live site with `npx @vercel/agent-readability audit https://www.sansery.com`.
 - **Fonts** of the front page are drawn by Sansery. After a change in `site/fonts.js`, run `node scripts/site-fonts.mjs`.

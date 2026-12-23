@@ -22,7 +22,7 @@ function widths(text: string, weight: string) {
 }
 
 /** A label. It turns once under the pointer, and it turns into the next text when that changes. */
-export class Roll {
+class Roll {
   private reel?: HTMLElement
   private running: Animation[] = []
   text: string
@@ -99,6 +99,13 @@ export class Roll {
       () => {},
     )
   }
+}
+
+export const rolls = new Map<Element, Roll>()
+export const roll = (node: HTMLElement) => {
+  const one = rolls.get(node) ?? new Roll(node)
+  rolls.set(node, one)
+  return one
 }
 
 /** A line of code. Only the letters that change turn over, and the line never breaks inside a word. */

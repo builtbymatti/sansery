@@ -60,7 +60,6 @@ page('words can be typed into the headline', async (p) => {
   assert(!(await p.locator('#names').isVisible()))
   await p.keyboard.press('Escape')
   await frames(p)
-  assert((await p.textContent('#prompt')).includes('proof_typeface with the words "Bäcker 24"'))
   assert.equal((await sent(p)).name, 'Backer 24 Sans')
   // Letters the font does not have are dropped, and an empty line goes back.
   await p.mouse.click(700, 300)

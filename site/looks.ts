@@ -3,11 +3,11 @@ import { start } from './state'
 import { parse, initial, type Design } from '../src/types'
 
 const look = (values: object) => parse({ ...initial, traps: 0, ...values, name: start.name })
-export const looks: Design[] = [
+export const kinds = {
   // Stretched.
-  look({ weight: 720, width: 125, optical: 85, xHeight: 10, spacing: 0, features: ['ss05'] }),
+  wide: look({ weight: 720, width: 125, optical: 85, xHeight: 10, spacing: 0, features: ['ss05'] }),
   // Round and bubbly.
-  look({
+  round: look({
     weight: 880,
     width: 104,
     optical: 40,
@@ -20,8 +20,8 @@ export const looks: Design[] = [
     spacing: -4,
     features: ['ss03'],
   }),
-  // Technical, with a blade on some letters.
-  look({
+  // With a blade on some letters.
+  technical: look({
     weight: 560,
     width: 108,
     squareness: 64,
@@ -31,11 +31,11 @@ export const looks: Design[] = [
     glyphs: Object.fromEntries([...'bdhiklmnprtu'].map((letter) => [letter, { stemCut: 30 }])),
   }),
   // Light and open.
-  look({ weight: 290, width: 102, optical: 100, spacing: -2, features: ['ss05'] }),
+  light: look({ weight: 290, width: 102, optical: 100, spacing: -2, features: ['ss05'] }),
   // Condensed, for posters.
-  look({ weight: 800, width: 75, optical: 100, xHeight: 26, spacing: 4, features: ['ss05'] }),
+  narrow: look({ weight: 800, width: 75, optical: 100, xHeight: 26, spacing: 4, features: ['ss05'] }),
   // A plain grotesque.
-  look({
+  plain: look({
     weight: 600,
     width: 100,
     optical: 100,
@@ -45,7 +45,7 @@ export const looks: Design[] = [
     features: ['ss05'],
   }),
   // Italic.
-  look({
+  italic: look({
     weight: 740,
     width: 104,
     slant: 12,
@@ -54,8 +54,8 @@ export const looks: Design[] = [
     features: ['ss05'],
     glyphs: { y: { left: 10 }, Y: { left: 14 } },
   }),
-  start,
-]
+}
+export const looks: Design[] = [...Object.values(kinds), start]
 let deck: Design[] = []
 /** Another one in random order. Each comes up once before any returns, and never the one on show. */
 export function deal(shown: Design) {

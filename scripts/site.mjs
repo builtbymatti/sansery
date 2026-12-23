@@ -1,8 +1,10 @@
 /** Finishes the website in www/: the editor, the licenses, still drawings and the share picture. */
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright'
+import { write } from './agents.mjs'
 import { operator, pages } from './legal.mjs'
 import { serve } from './serve.mjs'
+import { home } from '../site/agents.js'
 cpSync('dist', 'www/editor', { recursive: true, filter: (file) => !file.endsWith('Sansery.html') })
 const read = (file) => readFileSync(file, 'utf8').trim()
 const rule = '\n\n---------------------------------------\n\n'
@@ -21,10 +23,15 @@ if (operator) {
     'www/editor/index.html',
     read('www/editor/index.html').replace(
       '</head>',
-      '  <meta name="legal" content="../imprint/" />\n  </head>',
+      `  <meta name="legal" content="../imprint/" />
+    <link rel="canonical" href="${home}editor/" />
+    <link rel="alternate" type="text/markdown" href="${home}editor.md" />
+  </head>`,
     ) + '\n',
   )
 }
+
+write('www')
 
 const site = await serve('www')
 const browser = await chromium.launch({
@@ -43,13 +50,13 @@ const html = await page.evaluate(async () => {
   const one = (root, s) => root.querySelector(s)
   for (const s of [
     '#clients',
-    '#prompt',
     '#client-title',
     '#client-note',
     '#command',
     '#turns',
     '#readout',
     '#wall',
+    '#own code',
   ])
     one(doc, s).innerHTML = one(document, s).innerHTML
   one(doc, '.layers .say').append(one(document, '.picks').cloneNode(true))
@@ -60,6 +67,13 @@ const html = await page.evaluate(async () => {
     to.setAttribute('viewBox', `0 0 ${from.clientWidth} ${from.clientHeight}`)
     to.setAttribute('data-still', '')
   }
+  // A tenth of a unit is finer than any screen. The engine draws everything again anyway.
+  for (const path of doc.querySelectorAll('svg path'))
+    if (path.closest('[data-still], .wall'))
+      path.setAttribute(
+        'd',
+        path.getAttribute('d').replace(/-?\d+\.\d+/g, (v) => +(+v).toFixed(1)),
+      )
   return '<!doctype html>\n' + doc.documentElement.outerHTML + '\n'
 })
 /* The picture people see when the page is shared. */

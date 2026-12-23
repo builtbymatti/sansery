@@ -10,24 +10,17 @@ import { Stage } from './stage'
 import { startWall } from './wall'
 import { startTalk } from './talk'
 import { startSheets } from './sheets'
-import { agentPrompt, clients } from './prompt'
+import { clients, line, own } from './agents.js'
+import { askText, dressAsks, showLink, startAsks } from './asks'
+import { say, startCopying } from './copy'
+import { offerTools } from './tools'
 import { logos } from './logos'
-import { cutMark, flip, Roll, spin, startIcons } from './roll'
+import { cutMark, flip, roll, rolls, spin, startIcons } from './roll'
 import { doc, familyName, onPaint, onSettle, quick, start, toward } from './state'
 
 const root = document.documentElement
-const say = (text: string) => {
-  $('#said').textContent = ''
-  requestAnimationFrame(() => ($('#said').textContent = text))
-}
 
 /* The parts that work without the drawing engine. */
-const rolls = new Map<Element, Roll>()
-const roll = (node: HTMLElement) => {
-  const one = rolls.get(node) ?? new Roll(node)
-  rolls.set(node, one)
-  return one
-}
 /** Labels and icons answer the pointer. The large copy buttons also turn once when they come into view. */
 function startLabels() {
   all('.bar nav a, .source span, .end nav a, .plain span, .take span, .clients button span').forEach(
@@ -50,51 +43,7 @@ function startLabels() {
   )
   for (const b of all('.copy.big')) watch.observe(b)
 }
-let client = clients[0]
-const copyIcon = `<svg viewBox="0 0 20 20" aria-hidden="true"><path class="back" fill="none" stroke="currentColor" stroke-width="1.3" d="M12.4 4.9V3.6H3.6V12.4H4.9"/><path class="front" fill="currentColor" d="M7 7H13.8L16.4 9.6V16.4H7Z"/><path class="tick" fill="none" stroke="currentColor" stroke-width="1.8" d="M4 10.4L8 14.4L16 5.6"/></svg>`
-function startCopying() {
-  for (const b of all<HTMLButtonElement>('[data-copy]')) {
-    b.insertAdjacentHTML('beforeend', copyIcon)
-    const label = roll($('span', b)),
-      rest = label.text
-    let timer = 0
-    b.onclick = async () => {
-      const text = b.dataset.copy === 'prompt' ? agentPrompt() : client.command
-      const ok = await put(text)
-      const big = b.classList.contains('big')
-      label.set(ok ? (big ? 'Copied. Now paste it' : 'Copied') : 'Copy it by hand')
-      b.classList.toggle('done', ok)
-      say(ok ? 'Copied' : 'Copying was blocked. The text is selected, so you can copy it by hand.')
-      if (!ok) select($('#' + (b.dataset.copy === 'prompt' ? 'prompt' : 'command')))
-      clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        label.set(rest)
-        b.classList.remove('done')
-      }, 3200)
-    }
-  }
-}
-async function put(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    const box = document.createElement('textarea')
-    box.value = text
-    box.style.cssText = 'position:fixed;top:0;opacity:0'
-    document.body.append(box)
-    box.select()
-    const ok = document.execCommand('copy')
-    box.remove()
-    return ok
-  }
-}
-function select(node: HTMLElement) {
-  const reader = node.closest('details')
-  if (reader) reader.open = true
-  ;(reader ?? node).scrollIntoView({ block: reader ? 'start' : 'center' })
-  getSelection()?.selectAllChildren(node)
-}
+let client: (typeof clients)[number] = clients[0]
 function startClients() {
   const row = $('#clients')
   row.innerHTML = clients
@@ -131,28 +80,12 @@ function startClients() {
   row.addEventListener('focusout', back)
   pick('claude')
 }
-/** The changes are one long line. It may wrap between two of them, never inside one. */
-function showPrompt() {
-  const [text, json] = agentPrompt().split(/(?=\{"changes")/)
-  const pairs = json.split(/(?<=[,{])(?=")/).map(whole)
-  $('#prompt').replaceChildren(...withCommand(text), ...pairs)
-}
-function whole(text: string) {
-  const span = document.createElement('span')
-  span.textContent = text
-  return span
-}
-/** The part you would type stays on one line. */
-function withCommand(text: string) {
-  return text.split(/((?:-- )?npx -y sansery-mcp)/).map((part, i) => (i % 2 ? whole(part) : part))
-}
-
 /* Lines light up near the pointer, and the crosses move to the nearest corner. */
 function startLines() {
   let raf = 0,
     x = -999,
     y = -999
-  const crosses = all('.rule b')
+  const crosses = all('.rule b, .rows > b')
   const near = new Set<HTMLElement>()
   const light = (n: HTMLElement) => {
     n.style.setProperty('--px', x + 'px')
@@ -283,18 +216,24 @@ function startEditorLinks() {
 const headlines = () =>
   all('h2, .picks')
     .map((n) => n.textContent)
-    .join('') + $<HTMLInputElement>('#name').value
+    .join('') +
+  own +
+  $<HTMLInputElement>('#name').value
 const ascii = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('')
 async function begin() {
   startClients()
-  startCopying()
+  startAsks()
+  startCopying({
+    install: () => ({ text: line, by: $('#file'), next: 'Now paste it into your agent.' }),
+    command: () => ({ text: client.command, by: $('#command') }),
+    ask: askText,
+  })
   startLabels()
   startLines()
   startTheme()
   startBar()
   startJumps()
   startEditorLinks()
-  showPrompt()
   await load()
   // The page arrives with still drawings. From here on they are drawn to size.
   for (const s of all('svg[data-still]')) {
@@ -404,16 +343,16 @@ async function begin() {
   onSettle((d) => {
     if (!named && doc.design.name !== familyName())
       doc.design = { ...doc.design, name: (name.value = familyName()) }
+    showLink()
     if (d !== start || live.family) live.cover(d, headlines(), ascii)
     redraw()
-    showPrompt()
   })
   name.oninput = () => {
     named = true
     try {
       doc.design = { ...doc.design, name: normalizeName(name.value) }
       name.setCustomValidity('')
-      showPrompt()
+      showLink()
     } catch (e) {
       name.setCustomValidity((e as Error).message)
     }
@@ -449,6 +388,8 @@ async function begin() {
   })
   startSheets()
   startWall(() => stage.halt())
+  dressAsks()
+  offerTools(() => stage.halt())
 
   addEventListener(
     'pointermove',

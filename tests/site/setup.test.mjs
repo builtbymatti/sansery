@@ -1,44 +1,98 @@
 import assert from 'node:assert/strict'
 import { page, frames, sent, pasted, go } from './page.mjs'
-import { parseDesign, initial } from '../../engine/design.js'
+import { brief, readDesign } from '../../engine/link.js'
+import * as agents from '../../site/agents.js'
 
 page('every copy button copies, in every place', async (p) => {
-  const clear = () => p.evaluate(() => navigator.clipboard.writeText('nothing'))
-  const prompt = await p.textContent('#prompt')
-  const check = async (selector, start) => {
-    await clear()
+  const check = async (selector, expected) => {
+    await p.evaluate(() => navigator.clipboard.writeText('nothing'))
     await p.locator(selector).click()
     await p.waitForSelector(`${selector}.done`)
     await p.waitForTimeout(500)
-    const text = await pasted(p)
-    assert(text.startsWith(start), `${selector} copied ${text.slice(0, 40)}`)
+    assert.equal(await pasted(p), expected)
+    assert.equal(await p.textContent(selector + ' > span .reel > span:first-child'), 'Copied')
     const b = await p.locator(selector).evaluate((n) => n.scrollWidth - n.clientWidth)
     assert(b <= 0, 'the answer does not fit in ' + selector)
-    return text
   }
-  assert.equal(await check('.hero .copy.big', 'Set up Sansery'), prompt)
+  const line = 'Install Sansery for me: https://www.sansery.com/install.md'
+  assert.equal(line, agents.line)
+  await check('.hero .copy.big', line)
   await go(p, '#agents')
-  await check('.paste .copy', 'Set up Sansery')
-  await check('.by-hand .plain', 'claude mcp add')
+  await check('.paste .copy', line)
+  await check('.by-hand .plain', 'claude mcp add --scope user sansery -- npx -y sansery-mcp')
   await go(p, '#talk')
-  await check('.copy.small', 'Set up Sansery')
+  await check('.copy.small', line)
   await go(p, '#end')
-  await check('.end .copy.big', 'Set up Sansery')
-  await p.waitForTimeout(3400)
-  assert.equal(await p.textContent('.end .copy.big span'), 'Copy agent prompt')
+  await check('.end .copy.big', line)
+  await p.waitForTimeout(5400)
+  assert.equal(await p.textContent('.end .copy.big span'), 'Copy install link')
 })
-page('the prompt carries a design the server accepts', async (p) => {
+page('a copy button says what it copies, and then where to paste it', async (p) => {
+  // Only one of the two may be in sight, whole.
+  const seen = () =>
+    p.$$eval('.hero .what b', (list) =>
+      list
+        .filter((n) => {
+          const a = n.getBoundingClientRect(),
+            box = n.parentElement.getBoundingClientRect()
+          return a.top < box.bottom - 1 && a.bottom > box.top + 1
+        })
+        .map((n) => n.innerText.replace(/\s+/g, ' ')),
+    )
+  assert.deepEqual(await seen(), ['Install Sansery for me: www.sansery.com/install.md'])
+  await p.click('.hero .copy.big')
+  await p.waitForTimeout(400)
+  assert.deepEqual(await seen(), ['Now paste it into Claude Code, Codex or any other agent.'])
+})
+page('every prompt copies its own words from anywhere on its line', async (p) => {
+  await go(p, '#asks')
+  const rows = p.locator('.ask')
+  assert.equal(await rows.count(), agents.asks.length + 1)
+  for (const [i, { text }] of agents.asks.entries()) {
+    await rows.nth(i).click({ position: { x: 120, y: 60 } })
+    await p.waitForTimeout(80)
+    assert.equal(await pasted(p), text)
+    assert.equal(await rows.nth(i).locator('.done').count(), 1)
+  }
+  // All the buttons are called Copy, so each one is described by its prompt.
+  for (const b of await p.locator('.ask button').all())
+    assert((await p.textContent('#' + (await b.getAttribute('aria-describedby')))).length > 30)
+  // Each is set in a typeface of its own.
+  const faces = await p.$$eval('.ask p', (list) => list.map((n) => getComputedStyle(n).fontFamily))
+  assert.equal(new Set(faces).size, faces.length)
+  // The last one waits in the font of the page until somebody changes it.
+  for (const face of faces.slice(0, -1)) assert.match(face, /^"?Live\d+/)
+})
+page('the last prompt takes the typeface of this page along', async (p) => {
   await p.click('#shuffle')
   await p.waitForTimeout(900)
-  const changes = await sent(p)
-  const d = parseDesign({ ...initial, ...changes })
-  assert.equal(d.weight, changes.weight ?? initial.weight)
-  assert.equal(d.name, 'My Sans')
+  await go(p, '#own')
+  await p.click('#own')
+  await p.waitForTimeout(80)
+  const text = await pasted(p)
+  assert(text.startsWith(agents.own + ' https://www.sansery.com/editor/#name=My+Sans&'), text)
+  // The server reads the design out of the whole message.
+  assert.deepEqual(brief(readDesign(text)), await sent(p))
+})
+page('the crosshair goes to the line of the prompt you point at', async (p) => {
+  await go(p, '#asks')
+  for (const i of [2, 0, 1]) {
+    const b = await p.locator('.ask').nth(i).boundingBox()
+    await p.mouse.move(200, b.y + b.height / 2)
+    await p.waitForTimeout(200)
+    const cross = await p.locator('.rows > b').boundingBox()
+    assert(Math.abs(cross.y + 13.5 - (b.y + b.height)) <= 1.5, `${cross.y + 13.5}, ${b.y + b.height}`)
+    const fill = await p
+      .locator('.ask .frame')
+      .nth(i)
+      .evaluate((n) => getComputedStyle(n).backgroundColor)
+    assert.equal(fill, 'rgb(244, 244, 240)')
+  }
 })
 page('each agent has its own steps', async (p) => {
   await go(p, '#agents')
   const seen = new Set()
-  const all = await p.textContent('#prompt')
+  const all = await p.textContent('#file')
   for (const [id, name, command] of [
     ['codex', 'Codex', 'codex mcp add sansery -- npx -y sansery-mcp'],
     ['grok', 'Grok Build', 'grok mcp add sansery -- npx -y sansery-mcp'],
@@ -54,30 +108,33 @@ page('each agent has its own steps', async (p) => {
     await p.waitForTimeout(700)
     assert.equal(await p.textContent('#command'), command)
     assert.equal(await p.locator('#command i').count(), 0)
-    assert(all.includes(`${name}: ${command}`), 'the prompt leaves out ' + name)
+    assert(all.includes(`${name}: \`${command}\``), 'install.md leaves out ' + name)
     seen.add(command)
     assert.equal(await p.locator('#clients [aria-pressed=true]').count(), 1)
   }
   assert.equal(seen.size, 6)
 })
-page('the prompt is folded until someone opens it', async (p) => {
+page('install.md is folded until someone opens it, and it is the same file', async (p, { site }) => {
   await go(p, '#agents')
   const tall = () => p.locator('#reader').evaluate((n) => n.offsetHeight)
   const folded = await tall()
   assert(folded < 90, 'folded it is still ' + folded)
-  assert.equal(await p.locator('#prompt').isVisible(), false)
+  assert.equal(await p.locator('#file').isVisible(), false)
   await p.click('#reader summary')
   await p.waitForTimeout(350)
   assert((await tall()) > 500)
   await p.click('#reader summary')
   await p.waitForTimeout(350)
   assert.equal(await tall(), folded)
+  const file = await (await fetch(site.url + 'install.md')).text()
+  assert.equal(file.split('---\n\n')[1], await p.textContent('#file'))
 })
 page('the button in the bar waits until no large one is in view', async (p) => {
   const small = () => p.locator('.copy.small').isVisible()
   for (const [where, shown] of [
     ['#top', false],
     ['#agents', false],
+    ['#asks', true],
     ['#talk', true],
     ['#controls', true],
     ['#end', false],
@@ -127,7 +184,7 @@ page(
   async (p) => {
     assert.equal(await p.locator('.reel').count(), 0)
     await p.click('.hero .copy.big')
-    assert.equal(await p.textContent('.hero .copy.big span'), 'Copied. Now paste it')
+    assert.equal(await p.textContent('.hero .copy.big span'), 'Copied')
   },
   { motion: false },
 )
@@ -150,13 +207,7 @@ page('menu links land under the bar', async (p) => {
     const top = await p.locator(target).evaluate((n) => n.getBoundingClientRect().top)
     assert(Math.abs(top - 64) < 2, `${target} is at ${top}`)
   }
-  // Without a public repository the header leads to the license line at the end.
-  if ((await p.getAttribute('.source', 'href')) === '#end') {
-    await p.click('.source')
-    await p.waitForTimeout(700)
-    assert(await p.locator('.end .pitch').isVisible())
-    assert((await p.locator('.end .pitch').evaluate((n) => n.getBoundingClientRect().bottom)) < 900)
-  }
+  assert.equal(await p.getAttribute('.source', 'href'), agents.source)
   await p.click('.brand')
   await p.waitForTimeout(600)
   assert.equal(await p.evaluate(() => scrollY), 0)
@@ -172,15 +223,15 @@ page('the wheel takes over from a menu jump', async (p) => {
   assert((await p.locator('#controls').evaluate((n) => n.getBoundingClientRect().top)) > 100)
 })
 page(
-  'when copying is blocked, the prompt gets selected',
+  'when copying is blocked, the instructions get selected',
   async (p) => {
     await p.click('.hero .copy.big')
     await p.waitForTimeout(900)
-    assert((await p.evaluate(() => getSelection().toString())).startsWith('Set up Sansery'))
+    assert((await p.evaluate(() => getSelection().toString())).startsWith('# Install Sansery'))
     assert.equal(await p.textContent('.hero .copy.big span'), 'Copy it by hand')
-    assert(await p.locator('#reader').evaluate((n) => n.open), 'the prompt stays folded')
+    assert(await p.locator('#reader').evaluate((n) => n.open), 'install.md stays folded')
     const b = await p.locator('#reader').boundingBox()
-    assert(b.y >= 60 && b.y < 400, 'the prompt is out of sight, at ' + b.y)
+    assert(b.y >= 60 && b.y < 400, 'install.md is out of sight, at ' + b.y)
   },
   {
     init: () => {
@@ -196,6 +247,9 @@ page(
     for (const part of [
       'Fonts by',
       'claude mcp add',
+      'concert posters',
+      'editor/#name=My+Sans',
+      '100% free and open source',
       'We fix bicycles',
       '797 glyphs',
       'Ink traps',
@@ -205,11 +259,11 @@ page(
     assert(await p.locator('#wordmark path').isVisible())
     for (const b of await p.locator('button:visible').all())
       assert.equal(await b.getAttribute('id'), 'wake')
-    await p.click('a[href="#prompt"]')
+    await p.click('a[href="#file"]')
     await p.waitForTimeout(400)
-    assert(await p.locator('#prompt').isVisible())
-    const top = (await p.locator('#prompt').boundingBox()).y
-    assert(top > 0 && top < 400, 'the prompt is at ' + top)
+    assert(await p.locator('#file').isVisible())
+    const top = (await p.locator('#file').boundingBox()).y
+    assert(top > 0 && top < 400, 'install.md is at ' + top)
   },
   { script: false, ready: false },
 )

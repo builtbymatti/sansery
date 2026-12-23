@@ -2,6 +2,7 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { brief, readDesign } from '../../engine/link.js'
 import { serve } from '../../scripts/serve.mjs'
 export const page = (name, fn, options = {}) =>
   test(name, { timeout: 60000 }, async () => {
@@ -37,8 +38,8 @@ export const frames = (p, n = 3) =>
   p.evaluate(async (n) => {
     for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame)
   }, n)
-/** The typeface as it goes out in the prompt. */
-export const sent = async (p) => JSON.parse((await p.textContent('#prompt')).split('\n').at(-1)).changes
+/** The typeface as it goes out in the link of the last prompt. */
+export const sent = async (p) => brief(readDesign(await p.textContent('#own code')))
 export const pasted = (p) => p.evaluate(() => navigator.clipboard.readText())
 /** Middle of an element on screen. */
 export async function middle(p, selector) {

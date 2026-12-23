@@ -7,11 +7,19 @@
 
 Tell your agent what kind of sans serif you need. With Sansery it draws one, looks at it, corrects it and puts the font files on your computer. Every version has a link that opens it in the editor, where you can change it by hand, down to single letters.
 
-Everything runs on your own computer and needs no account. The fonts are yours to use, also commercially.
+Sansery is 100% free and open source. Everything runs on your own computer and needs no account. The fonts are yours to use, also commercially.
+
+If you like it, [leave a star](https://github.com/builtbymatti/sansery). It helps other people find it.
 
 ## Add it to your agent
 
-You need [Node.js](https://nodejs.org) 22.13 or newer.
+Paste this line to your agent. It installs Sansery for you:
+
+```text
+Install Sansery for me: https://www.sansery.com/install.md
+```
+
+Or add it yourself with one command. You need [Node.js](https://nodejs.org) 22.13 or newer.
 
 ```sh
 claude mcp add --scope user sansery -- npx -y sansery-mcp    # Claude Code
