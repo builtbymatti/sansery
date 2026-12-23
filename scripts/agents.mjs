@@ -45,6 +45,20 @@ export const schema = {
   keywords: ['font MCP server', 'sans serif font editor', 'type design', 'fonts by your agent'],
 }
 
+export const editorSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'WebApplication',
+  '@id': home + 'editor/#editor',
+  name: 'Sansery editor',
+  url: home + 'editor/',
+  description: 'A sans serif font editor in the browser. Export TTF, WOFF2 and CSS.',
+  applicationCategory: 'DesignApplication',
+  browserRequirements: 'Needs JavaScript',
+  isAccessibleForFree: true,
+  offers: { '@type': 'Offer', price: 0, priceCurrency: 'EUR' },
+  isPartOf: { '@id': home + '#sansery' },
+}
+
 const page = (title, description, path, body) => `---
 title: ${JSON.stringify(title)}
 description: ${JSON.stringify(description)}

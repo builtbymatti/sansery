@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { schema, write } from '../scripts/agents.mjs'
+import { shorten } from '../scripts/shorten.mjs'
 import { readDesign } from '../engine/link.js'
 import { asks, clients, home, install, line, source, tools } from '../site/agents.js'
 
@@ -82,6 +83,7 @@ test('the website sends Markdown to whoever asks for it', () => {
   // Agents get a short answer in Markdown for a page that does not exist, and only for those.
   assert.equal(get('/nothing/', { accept: 'text/markdown' }), '/404.md')
   assert.equal(get('/nothing.md', { accept: 'text/markdown' }), '/404.md')
+  assert.equal(get('/editor/nothing/', { accept: 'text/markdown' }), '/404.md')
   assert.equal(get('/nothing/', browser), '/nothing/')
   for (const path of [...names, 'NOTICES.txt', 'card.jpg', 'imprint/', 'privacy/', 'editor/assets/a.js'])
     assert.equal(get('/' + path, { accept: 'text/markdown' }), '/' + path)
@@ -90,4 +92,39 @@ test('the website sends Markdown to whoever asks for it', () => {
       headers.find((h) => h.source === path).headers.find((h) => h.key === 'Vary').value,
       /Accept/,
     )
+  // Headers for a page do not reach the Markdown sent in its place, so these need their own.
+  for (const route of routes) assert.match(route.headers.Vary, /Accept/)
+})
+test('a shortened drawing keeps every point', () => {
+  const d =
+    'M10.04 20L30.5 -4.25Q31.1 0.55 40 7.75L40.6 7.75H12.3V-3Q1 2 3 4ZL5 6ZM0.5 0.5C1 2 3 4 5 6L7.25 8L9 10Z'
+  // Reads both kinds of drawing back into the positions of all points.
+  const points = (text) => {
+    const out = []
+    let x = 0,
+      y = 0,
+      sx = 0,
+      sy = 0
+    for (const [, c, rest] of text.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
+      const v = (rest.match(/-?\d*\.?\d+/g) ?? []).map(Number)
+      const own = c === c.toLowerCase()
+      const C = c.toUpperCase()
+      if (C === 'Z') [x, y] = [sx, sy]
+      else if (C === 'H') for (const n of v) out.push([(x = own ? x + n : n), y])
+      else if (C === 'V') for (const n of v) out.push([x, (y = own ? y + n : n)])
+      else {
+        const size = { M: 2, L: 2, Q: 4, C: 6 }[C]
+        for (let i = 0; i < v.length; i += size) {
+          const at = v.slice(i, i + size).map((n, k) => (own ? n + (k % 2 ? y : x) : n))
+          for (let k = 0; k < size; k += 2) out.push([at[k], at[k + 1]])
+          ;[x, y] = at.slice(-2)
+          if (C === 'M' && !i) [sx, sy] = [x, y]
+        }
+      }
+    }
+    return out.flat()
+  }
+  const [before, after] = [points(d), points(shorten(d))]
+  assert.equal(after.length, before.length)
+  before.forEach((v, i) => assert(Math.abs(v - after[i]) < 0.0501, `${i}: ${v} is ${after[i]}`))
 })

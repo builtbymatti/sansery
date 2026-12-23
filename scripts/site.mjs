@@ -1,9 +1,10 @@
 /** Finishes the website in www/: the editor, the licenses, still drawings and the share picture. */
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { chromium } from 'playwright'
-import { write } from './agents.mjs'
+import { editorSchema, write } from './agents.mjs'
 import { operator, pages } from './legal.mjs'
 import { serve } from './serve.mjs'
+import { shorten } from './shorten.mjs'
 import { home } from '../site/agents.js'
 cpSync('dist', 'www/editor', { recursive: true, filter: (file) => !file.endsWith('Sansery.html') })
 const read = (file) => readFileSync(file, 'utf8').trim()
@@ -26,6 +27,7 @@ if (operator) {
       `  <meta name="legal" content="../imprint/" />
     <link rel="canonical" href="${home}editor/" />
     <link rel="alternate" type="text/markdown" href="${home}editor.md" />
+    <script type="application/ld+json">${JSON.stringify(editorSchema)}</script>
   </head>`,
     ) + '\n',
   )
@@ -45,7 +47,7 @@ for (const id of ['controls', 'yours', 'letter']) {
   await page.evaluate((id) => document.getElementById(id).scrollIntoView(), id)
   await page.waitForTimeout(400)
 }
-const html = await page.evaluate(async () => {
+const full = await page.evaluate(async () => {
   const doc = new DOMParser().parseFromString(await (await fetch('./')).text(), 'text/html')
   const one = (root, s) => root.querySelector(s)
   for (const s of [
@@ -67,15 +69,15 @@ const html = await page.evaluate(async () => {
     to.setAttribute('viewBox', `0 0 ${from.clientWidth} ${from.clientHeight}`)
     to.setAttribute('data-still', '')
   }
-  // A tenth of a unit is finer than any screen. The engine draws everything again anyway.
-  for (const path of doc.querySelectorAll('svg path'))
-    if (path.closest('[data-still], .wall'))
-      path.setAttribute(
-        'd',
-        path.getAttribute('d').replace(/-?\d+\.\d+/g, (v) => +(+v).toFixed(1)),
-      )
   return '<!doctype html>\n' + doc.documentElement.outerHTML + '\n'
 })
+/* The engine draws all of this again as soon as it is there, so the still drawings can be short. */
+const still = [/<svg\b[^>]*\bdata-still\b[\s\S]*?<\/svg>/g, /<section class="wall"[\s\S]*?<\/section>/]
+const html = still.reduce(
+  (all, part) =>
+    all.replace(part, (svg) => svg.replace(/ d="([^"]*)"/g, (_, d) => ` d="${shorten(d)}"`)),
+  full,
+)
 /* The picture people see when the page is shared. */
 const card = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 2 })
 await card.goto(site.url)

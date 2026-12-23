@@ -27,7 +27,7 @@ codex mcp add sansery -- npx -y sansery-mcp                  # Codex
 grok mcp add sansery -- npx -y sansery-mcp                   # Grok Build
 agy mcp add sansery -- npx -y sansery-mcp                    # Antigravity
 copilot mcp add sansery -- npx -y sansery-mcp                # GitHub Copilot
-opencode mcp add sansery --global -- npx -y sansery-mcp      # opencode
+opencode mcp add sansery -- npx -y sansery-mcp               # opencode
 ```
 
 Any other client needs the command `npx` with the arguments `-y` and `sansery-mcp`.

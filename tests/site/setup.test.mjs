@@ -98,7 +98,7 @@ page('each agent has its own steps', async (p) => {
     ['grok', 'Grok Build', 'grok mcp add sansery -- npx -y sansery-mcp'],
     ['antigravity', 'Antigravity', 'agy mcp add sansery -- npx -y sansery-mcp'],
     ['copilot', 'GitHub Copilot', 'copilot mcp add sansery -- npx -y sansery-mcp'],
-    ['opencode', 'opencode', 'opencode mcp add sansery --global -- npx -y sansery-mcp'],
+    ['opencode', 'opencode', 'opencode mcp add sansery -- npx -y sansery-mcp'],
     ['claude', 'Claude Code', 'claude mcp add --scope user sansery -- npx -y sansery-mcp'],
   ]) {
     await p.click(`#clients [data-id=${id}]`)

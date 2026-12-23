@@ -26,7 +26,7 @@ export const clients = [
   {
     id: 'opencode',
     name: 'opencode',
-    command: 'opencode mcp add sansery --global -- npx -y sansery-mcp',
+    command: 'opencode mcp add sansery -- npx -y sansery-mcp',
   },
 ]
 

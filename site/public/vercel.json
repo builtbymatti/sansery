@@ -6,6 +6,11 @@
       "source": "/install/",
       "destination": "/install.md",
       "permanent": false
+    },
+    {
+      "source": "/contact/",
+      "destination": "/imprint/",
+      "permanent": false
     }
   ],
   "headers": [
@@ -63,6 +68,63 @@
         {
           "key": "Access-Control-Allow-Origin",
           "value": "*"
+        },
+        {
+          "key": "Vary",
+          "value": "Accept"
+        }
+      ]
+    },
+    {
+      "source": "/(.*).md",
+      "has": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": ".*text/html.*"
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": ".*text/markdown.*"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Vary",
+          "value": "Accept"
+        }
+      ]
+    },
+    {
+      "source": "/index.md",
+      "headers": [
+        {
+          "key": "Vary",
+          "value": "Accept, User-Agent"
+        },
+        {
+          "key": "Link",
+          "value": "<https://www.sansery.com/>; rel=\"canonical\""
+        }
+      ]
+    },
+    {
+      "source": "/editor.md",
+      "headers": [
+        {
+          "key": "Vary",
+          "value": "Accept, User-Agent"
+        },
+        {
+          "key": "Link",
+          "value": "<https://www.sansery.com/editor/>; rel=\"canonical\""
         }
       ]
     }
@@ -77,7 +139,12 @@
           "value": ".*text/markdown.*"
         }
       ],
-      "dest": "/index.md"
+      "dest": "/index.md",
+      "headers": {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Vary": "Accept, User-Agent",
+        "Link": "<https://www.sansery.com/>; rel=\"canonical\""
+      }
     },
     {
       "src": "/",
@@ -95,7 +162,12 @@
           "value": ".*text/html.*"
         }
       ],
-      "dest": "/index.md"
+      "dest": "/index.md",
+      "headers": {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Vary": "Accept, User-Agent",
+        "Link": "<https://www.sansery.com/>; rel=\"canonical\""
+      }
     },
     {
       "src": "/editor/?",
@@ -106,7 +178,12 @@
           "value": ".*text/markdown.*"
         }
       ],
-      "dest": "/editor.md"
+      "dest": "/editor.md",
+      "headers": {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Vary": "Accept, User-Agent",
+        "Link": "<https://www.sansery.com/editor/>; rel=\"canonical\""
+      }
     },
     {
       "src": "/editor/?",
@@ -124,10 +201,15 @@
           "value": ".*text/html.*"
         }
       ],
-      "dest": "/editor.md"
+      "dest": "/editor.md",
+      "headers": {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Vary": "Accept, User-Agent",
+        "Link": "<https://www.sansery.com/editor/>; rel=\"canonical\""
+      }
     },
     {
-      "src": "/(?!$|(assets|editor|imprint|privacy|install|\\.well-known/agent-skills)(/|$)|(index|install|editor|sitemap|404)\\.md$|(NOTICES|llms|robots)\\.txt$|sitemap\\.xml$|[\\w-]+\\.(jpg|png|ico|svg|webp)$).*",
+      "src": "/(?!$|editor(/?$|/assets/|/index\\.html$|/NOTICES\\.txt$)|(imprint|privacy|install|contact)/?$|assets/|\\.well-known/agent-skills/|(index|install|editor|sitemap|404)\\.md$|(NOTICES|llms|robots)\\.txt$|sitemap\\.xml$|[\\w-]+\\.(jpg|png|ico|svg|webp)$).*",
       "has": [
         {
           "type": "header",
@@ -144,7 +226,7 @@
       "dest": "/404.md"
     },
     {
-      "src": "/(?!$|(assets|editor|imprint|privacy|install|\\.well-known/agent-skills)(/|$)|(index|install|editor|sitemap|404)\\.md$|(NOTICES|llms|robots)\\.txt$|sitemap\\.xml$|[\\w-]+\\.(jpg|png|ico|svg|webp)$).*",
+      "src": "/(?!$|editor(/?$|/assets/|/index\\.html$|/NOTICES\\.txt$)|(imprint|privacy|install|contact)/?$|assets/|\\.well-known/agent-skills/|(index|install|editor|sitemap|404)\\.md$|(NOTICES|llms|robots)\\.txt$|sitemap\\.xml$|[\\w-]+\\.(jpg|png|ico|svg|webp)$).*",
       "has": [
         {
           "type": "header",

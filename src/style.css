@@ -149,9 +149,25 @@ button:disabled {
   overflow: hidden;
   grid-template-columns: minmax(0, 1fr);
 }
-.failed {
+.failed,
+.unscripted {
   padding: 40px;
   grid-row: 1 / -1;
+}
+/* What the page says without JavaScript. */
+.unscripted {
+  display: block;
+  max-width: 62ch;
+  line-height: 1.5;
+}
+.unscripted > * + * {
+  margin-top: 1em;
+}
+.unscripted h1 {
+  font-size: 28px;
+}
+.js .unscripted {
+  display: none;
 }
 header,
 .identity,
