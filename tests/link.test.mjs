@@ -54,7 +54,7 @@ test('a link is found in any text', () => {
     `[Canal Sans](${url})`,
     `<${url}>`,
     `<a href="${url.replaceAll('&', '&amp;')}">Canal</a>`,
-    `npx -y sansery build "${url}" --format family`,
+    `npx -y sansery-mcp build "${url}" --format family`,
     `Take this:\n\n${JSON.stringify(canal)}\n\nThanks`,
     'https://sansery.com/editor/#design=' + encodeURIComponent(JSON.stringify(canal)),
   ])

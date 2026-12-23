@@ -9,9 +9,9 @@ export function agentPrompt() {
 
 Sansery is an open source tool for designing sans serif fonts. It runs on this computer as an MCP server. It needs Node.js 22.13 or newer.
 
-1. Add an MCP server named "sansery" for all my projects. It starts with: npx -y sansery
+1. Add an MCP server named "sansery" for all my projects. It starts with: npx -y sansery-mcp
 ${clients.map((c) => `   ${c.name}: ${c.command}`).join('\n')}
-   Any other client, or the Grok Build desktop app: command "npx", arguments "-y" and "sansery".
+   Any other client, or the Grok Build desktop app: command "npx", arguments "-y" and "sansery-mcp".
 2. If its tools need a restart to show up, ask me to restart and to paste this again.
 3. Call describe_studio to learn the controls.
 4. Call design_typeface with the changes below. ${doc.own ? 'I made this start on sansery.com.' : 'It is the typeface from sansery.com.'}
@@ -27,16 +27,20 @@ export const clients: Client[] = [
   {
     id: 'claude',
     name: 'Claude Code',
-    command: 'claude mcp add --scope user sansery -- npx -y sansery',
+    command: 'claude mcp add --scope user sansery -- npx -y sansery-mcp',
   },
-  { id: 'codex', name: 'Codex', command: 'codex mcp add sansery -- npx -y sansery' },
+  { id: 'codex', name: 'Codex', command: 'codex mcp add sansery -- npx -y sansery-mcp' },
   {
     id: 'grok',
     name: 'Grok Build',
-    command: 'grok mcp add sansery -- npx -y sansery',
+    command: 'grok mcp add sansery -- npx -y sansery-mcp',
     note: 'Its desktop app reads ~/.cursor/mcp.json instead.',
   },
-  { id: 'antigravity', name: 'Antigravity', command: 'agy mcp add sansery -- npx -y sansery' },
-  { id: 'copilot', name: 'GitHub Copilot', command: 'copilot mcp add sansery -- npx -y sansery' },
-  { id: 'opencode', name: 'opencode', command: 'opencode mcp add sansery --global -- npx -y sansery' },
+  { id: 'antigravity', name: 'Antigravity', command: 'agy mcp add sansery -- npx -y sansery-mcp' },
+  { id: 'copilot', name: 'GitHub Copilot', command: 'copilot mcp add sansery -- npx -y sansery-mcp' },
+  {
+    id: 'opencode',
+    name: 'opencode',
+    command: 'opencode mcp add sansery --global -- npx -y sansery-mcp',
+  },
 ]

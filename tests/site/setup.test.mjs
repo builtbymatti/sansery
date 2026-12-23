@@ -40,12 +40,12 @@ page('each agent has its own steps', async (p) => {
   const seen = new Set()
   const all = await p.textContent('#prompt')
   for (const [id, name, command] of [
-    ['codex', 'Codex', 'codex mcp add sansery -- npx -y sansery'],
-    ['grok', 'Grok Build', 'grok mcp add sansery -- npx -y sansery'],
-    ['antigravity', 'Antigravity', 'agy mcp add sansery -- npx -y sansery'],
-    ['copilot', 'GitHub Copilot', 'copilot mcp add sansery -- npx -y sansery'],
-    ['opencode', 'opencode', 'opencode mcp add sansery --global -- npx -y sansery'],
-    ['claude', 'Claude Code', 'claude mcp add --scope user sansery -- npx -y sansery'],
+    ['codex', 'Codex', 'codex mcp add sansery -- npx -y sansery-mcp'],
+    ['grok', 'Grok Build', 'grok mcp add sansery -- npx -y sansery-mcp'],
+    ['antigravity', 'Antigravity', 'agy mcp add sansery -- npx -y sansery-mcp'],
+    ['copilot', 'GitHub Copilot', 'copilot mcp add sansery -- npx -y sansery-mcp'],
+    ['opencode', 'opencode', 'opencode mcp add sansery --global -- npx -y sansery-mcp'],
+    ['claude', 'Claude Code', 'claude mcp add --scope user sansery -- npx -y sansery-mcp'],
   ]) {
     await p.click(`#clients [data-id=${id}]`)
     assert.equal(await p.textContent('#client-title'), name)

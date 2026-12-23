@@ -85,7 +85,10 @@ local('a link or a message can be pasted anywhere', async (t) => {
   await page.keyboard.press('Escape')
   await page.click('#project')
   await page.click('#recipe')
-  await page.fill('#json', 'npx -y sansery build "https://sansery.com/editor/#' + toLine(canal) + '"')
+  await page.fill(
+    '#json',
+    'npx -y sansery-mcp build "https://sansery.com/editor/#' + toLine(canal) + '"',
+  )
   await page.click('#submit')
   await named(page, 'Canal Sans')
 })
@@ -104,7 +107,7 @@ local('the agent gets a message, a link or the settings', async (t, address, pas
   assert.deepEqual(readDesign(message), canal)
   assert(message.includes(address + '#' + toLine(canal)))
   assert.match(message, /export_typeface .* format "kit"/)
-  assert.match(message, /npx -y sansery build "<link>"\n$/)
+  assert.match(message, /npx -y sansery-mcp build "<link>"\n$/)
   assert.equal(await copy('link'), address + '#' + toLine(canal))
   const settings = JSON.parse(await copy('settings'))
   assert.equal(settings.weight, 700)

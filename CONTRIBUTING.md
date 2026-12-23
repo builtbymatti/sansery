@@ -7,7 +7,7 @@ npm ci
 npm run dev          # the editor
 npm run dev:site     # the front page
 npm run build        # dist/, with the whole editor in dist/Sansery.html
-npm start            # the editor from dist/, like npx sansery
+npm start            # the editor from dist/, like npx sansery-mcp
 ```
 
 To let an agent use this folder instead of the package, give it the command `node` with the path to `agent/cli.js`.
@@ -23,7 +23,7 @@ To let an agent use this folder instead of the package, give it the command `nod
 | `engine/outline.js`  | Turns a design into outlines, step by step                                        |
 | `engine/font.js`     | Writes the TrueType file: outlines, kerning, features, names                      |
 | `engine/files.js`    | Kits, families and licenses                                                       |
-| `agent/`             | What `npx sansery` runs: MCP server, local editor, build command                  |
+| `agent/`             | What `npx sansery-mcp` runs: MCP server, local editor, build command              |
 | `src/`               | The editor, in plain TypeScript                                                   |
 | `site/`              | The front page. Its headline runs on the same engine                              |
 | `scripts/`           | Builds the single file, the website, the logo files, the page fonts, the pictures |

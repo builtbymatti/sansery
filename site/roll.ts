@@ -106,7 +106,7 @@ export function flip(node: HTMLElement, text: string) {
   if (node.dataset.line === text) return
   node.dataset.line = text
   const before = node.textContent!
-  const parts = text.match(/npx -y sansery|\S+|\s+/g)!
+  const parts = text.match(/npx -y sansery-mcp|\S+|\s+/g)!
   const plain = () =>
     (node.innerHTML = parts.map((p) => (p.trim() ? `<span>${escape(p)}</span>` : p)).join(''))
   for (const a of node.getAnimations({ subtree: true })) a.cancel()

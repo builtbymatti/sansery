@@ -171,7 +171,7 @@ test('one command builds a font from a link', async () => {
   const link = 'http://localhost:7267/#' + toLine(canal)
   try {
     assert.equal((await run('--version')).stdout.trim(), version)
-    assert.match((await run('--help')).stdout, /npx sansery build "<link>"/)
+    assert.match((await run('--help')).stdout, /npx sansery-mcp build "<link>"/)
     const { stdout } = await run('build', link)
     assert(stdout.startsWith('Canal Sans is in ' + join(out, 'CanalSans') + '\n'))
     await access(join(out, 'CanalSans', 'CanalSans.ttf'))

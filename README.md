@@ -14,15 +14,15 @@ Everything runs on your own computer and needs no account. The fonts are yours t
 You need [Node.js](https://nodejs.org) 22.13 or newer.
 
 ```sh
-claude mcp add --scope user sansery -- npx -y sansery    # Claude Code
-codex mcp add sansery -- npx -y sansery                  # Codex
-grok mcp add sansery -- npx -y sansery                   # Grok Build
-agy mcp add sansery -- npx -y sansery                    # Antigravity
-copilot mcp add sansery -- npx -y sansery                # GitHub Copilot
-opencode mcp add sansery --global -- npx -y sansery      # opencode
+claude mcp add --scope user sansery -- npx -y sansery-mcp    # Claude Code
+codex mcp add sansery -- npx -y sansery-mcp                  # Codex
+grok mcp add sansery -- npx -y sansery-mcp                   # Grok Build
+agy mcp add sansery -- npx -y sansery-mcp                    # Antigravity
+copilot mcp add sansery -- npx -y sansery-mcp                # GitHub Copilot
+opencode mcp add sansery --global -- npx -y sansery-mcp      # opencode
 ```
 
-Any other client needs the command `npx` with the arguments `-y` and `sansery`.
+Any other client needs the command `npx` with the arguments `-y` and `sansery-mcp`.
 
 Then ask for a typeface:
 
@@ -45,7 +45,7 @@ Paste any of them into the chat. Your agent continues from there and builds the 
 
 ## The editor
 
-`npx sansery` opens it without an agent.
+`npx sansery-mcp` opens it without an agent.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/editor-dark.webp">
@@ -65,11 +65,11 @@ Export gives you TTF, WOFF2 and CSS with a test page, a family with italics, or 
 A link is enough to build the font files:
 
 ```sh
-npx sansery build "http://localhost:7267/#name=Canal+Sans&weight=700&traps=80"
-npx sansery build "<link>" --weights 400,700 --italics --out ./fonts
+npx sansery-mcp build "http://localhost:7267/#name=Canal+Sans&weight=700&traps=80"
+npx sansery-mcp build "<link>" --weights 400,700 --italics --out ./fonts
 ```
 
-`npx sansery --help` lists all options.
+`npx sansery-mcp --help` lists all options.
 
 ## What your agent can do
 
@@ -89,7 +89,7 @@ Two settings can be passed as environment variables. `SANSERY_OUT` changes the f
 - Every design grows out of one sans serif. You cannot load other fonts.
 - You get one file per style, not a variable font. The files have no hinting, so check small sizes on Windows.
 - There are 797 glyphs for 568 characters, mostly Latin.
-- Links work while an agent or `npx sansery` is running on the same computer. The address holds the whole design, so it opens in any other copy of the editor too.
+- Links work while an agent or `npx sansery-mcp` is running on the same computer. The address holds the whole design, so it opens in any other copy of the editor too.
 
 ## License
 

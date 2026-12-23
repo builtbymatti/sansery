@@ -24,7 +24,7 @@ export function message(d: Design, { format = 'kit', styles = [], italics, text 
 ${linkTo(d)}
 
 Call export_typeface from your Sansery tools with the link and ${tool}.
-Without those tools, run: npx -y sansery build "<link>"${command}
+Without those tools, run: npx -y sansery-mcp build "<link>"${command}
 `
 }
 async function copy(text: string, done: string) {

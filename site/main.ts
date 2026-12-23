@@ -144,7 +144,7 @@ function whole(text: string) {
 }
 /** The part you would type stays on one line. */
 function withCommand(text: string) {
-  return text.split(/((?:-- )?npx -y sansery)/).map((part, i) => (i % 2 ? whole(part) : part))
+  return text.split(/((?:-- )?npx -y sansery-mcp)/).map((part, i) => (i % 2 ? whole(part) : part))
 }
 
 /* Lines light up near the pointer, and the crosses move to the nearest corner. */

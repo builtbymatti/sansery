@@ -120,7 +120,7 @@ export function about() {
     `<div class="about"><p>A workshop for sans serifs that runs on your own machine. Nothing you draw leaves it.</p>
  <p>Write in the canvas, then drag the pictures on the cards. Each picture is a live cut of the letter part it changes. Open a letter to change it alone, down to single points.</p>
  <p>The outlines start from <a href="https://github.com/github/mona-sans" target="_blank" rel="noopener">Mona Sans</a> by GitHub and Degarism. Fonts you export stay under the <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL Open Font License 1.1</a>: use them anywhere, also commercially, just not under the name Mona.</p>
- <p>Agents can design here too. <code>npx -y sansery</code> gives them the same controls as an MCP server.</p></div>`,
+ <p>Agents can design here too. <code>npx -y sansery-mcp</code> gives them the same controls as an MCP server.</p></div>`,
   )
 }
 const mac = /Mac|iP/.test(navigator.platform)
