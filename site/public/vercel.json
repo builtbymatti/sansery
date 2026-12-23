@@ -2,7 +2,11 @@
   "trailingSlash": true,
   "headers": [
     {
-      "source": "/(editor/)?assets/(.*)",
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/editor/assets/(.*)",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     }
   ]
