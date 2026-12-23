@@ -1,0 +1,242 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["fonttools[woff]==4.69.1"]
+# ///
+"""Pack the pinned Mona Sans masters into engine/masters.bin.
+
+Run with uv run engine/extract.py. The browser and Node read the packed file.
+All drawing happens in outline.js, this script only reads. The payload is a
+gzip stream holding a little-endian uint32 header length, a JSON header and
+one int16 array. Offsets in the header are int16 indices.
+"""
+
+import gzip
+import json
+from array import array
+from pathlib import Path
+
+from fontTools.ttLib import TTFont
+from fontTools.ttLib.tables import otTables as ot
+
+ROOT = Path(__file__).resolve().parent
+font = TTFont(ROOT / "Source.ttf", recalcTimestamp=False)
+glyf, hmtx, gvar = font["glyf"], font["hmtx"], font["gvar"]
+order = font.getGlyphOrder()
+gid = font.getGlyphID
+tags = [a.axisTag for a in font["fvar"].axes]
+data = array("h")
+regions, lookup = [], {}
+
+
+def region(axes):
+    key = tuple(
+        (tags.index(t), *(round(v, 5) for v in axes[t])) for t in tags if t in axes and axes[t][1]
+    )
+    if key not in lookup:
+        lookup[key] = len(regions)
+        regions.append(key)
+    return lookup[key]
+
+
+# Attachment points travel with the outline so accents follow every edit.
+gdef = font["GDEF"].table
+store = gdef.VarStore
+store_regions = [
+    region(
+        {
+            t: (a.StartCoord, a.PeakCoord, a.EndCoord)
+            for t, a in zip(tags, r.VarRegionAxis)
+        }
+    )
+    for r in store.VarRegionList.Region
+]
+
+
+def deltas(device):
+    if not device or device.DeltaFormat != 0x8000:
+        return {}
+    block = store.VarData[device.StartSize]
+    row = block.Item[device.EndSize]
+    return {store_regions[r]: v for r, v in zip(block.VarRegionIndex, row) if v}
+
+
+def anchor(a):
+    return (
+        a.XCoordinate,
+        a.YCoordinate,
+        deltas(getattr(a, "XDeviceTable", None)),
+        deltas(getattr(a, "YDeviceTable", None)),
+    )
+
+
+gpos = font["GPOS"].table
+bases, marks = {}, {}
+classes = 0
+for lk in gpos.LookupList.Lookup:
+    for st in lk.SubTable:
+        st = getattr(st, "ExtSubTable", st)
+        if not isinstance(st, ot.MarkBasePos):
+            continue
+        for name, rec in zip(st.MarkCoverage.glyphs, st.MarkArray.MarkRecord):
+            marks.setdefault(name, []).append((classes + rec.Class, anchor(rec.MarkAnchor)))
+        for name, rec in zip(st.BaseCoverage.glyphs, st.BaseArray.BaseRecord):
+            if glyf[name].isComposite():
+                continue
+            for c, a in enumerate(rec.BaseAnchor):
+                if a:
+                    bases.setdefault(name, []).append((classes + c, anchor(a)))
+        classes += st.ClassCount
+
+# A glyph record: kind, advance, then the drawing followed by its deltas.
+index = []
+for name in order:
+    index.append(len(data))
+    g = glyf[name]
+    adv, lsb = hmtx[name]
+    assert g.isComposite() or not g.numberOfContours or lsb == g.xMin, name
+    hooks = [(0, *h) for h in bases.get(name, [])] + [(1, *h) for h in marks.get(name, [])]
+    if g.isComposite():
+        parts = g.components
+        pts = [(c.x, c.y) for c in parts]
+        data.extend([2, adv, len(parts)])
+        for c in parts:
+            t = getattr(c, "transform", ((1, 0), (0, 1)))
+            data.extend([gid(c.glyphName), *(round(v * 16384 / 2) for row in t for v in row)])
+    elif g.numberOfContours:
+        pts = list(g.coordinates)
+        data.extend([1, adv, len(pts), len(g.endPtsOfContours), *g.endPtsOfContours])
+        data.extend(f & 1 for f in g.flags)
+    else:
+        pts = []
+        data.extend([0, adv])
+    for x, y in pts:
+        data.extend([x, y])
+    data.append(len(hooks))
+    for kind, cls, (x, y, *_) in hooks:
+        data.extend([kind, cls, x, y])
+    layers = {}
+    for v in gvar.variations.get(name, []):
+        ends = [] if g.isComposite() else getattr(g, "endPtsOfContours", [])
+        if g.isComposite():
+            v.coordinates = [c or (0, 0) for c in v.coordinates]
+        else:
+            v.calcInferredDeltas(pts + [(0, 0), (adv, 0), (0, 0), (0, 0)], ends)
+        v.roundDeltas()
+        c = v.coordinates
+        left = c[-4][0]
+        layer = layers.setdefault(region(v.axes), [[0, 0] for _ in range(len(pts) + len(hooks))] + [0])
+        for i, (x, y) in enumerate(c[:-4]):
+            layer[i][0] += x - left
+            layer[i][1] += y
+        layer[-1] += c[-3][0] - left
+    for i, (_, _, (_, _, dx, dy)) in enumerate(hooks):
+        for axis, table in enumerate((dx, dy)):
+            for r, v in table.items():
+                layer = layers.setdefault(r, [[0, 0] for _ in range(len(pts) + len(hooks))] + [0])
+                layer[len(pts) + i][axis] += v
+    layers = {r: l for r, l in layers.items() if l[-1] or any(a or b for a, b in l[:-1])}
+    data.append(len(layers))
+    for r, layer in layers.items():
+        data.extend([r, layer[-1]])
+        for x, y in layer[:-1]:
+            data.extend([x, y])
+
+# Kerning keeps the source class structure. Values become rows of a table.
+rows, row_ids, kern = [], {}, []
+
+
+def value(v):
+    if not v:
+        return 0
+    row = (getattr(v, "XAdvance", 0) or 0, tuple(sorted(deltas(getattr(v, "XAdvDevice", None)).items())))
+    if row == (0, ()):
+        return 0
+    if row not in row_ids:
+        row_ids[row] = len(rows) + 1
+        rows.append(row)
+    return row_ids[row]
+
+
+for lk in gpos.LookupList.Lookup[:3]:
+    subs = []
+    for st in lk.SubTable:
+        st = getattr(st, "ExtSubTable", st)
+        first = st.Coverage.glyphs
+        if st.Format == 1:
+            pairs = [
+                [gid(a), [[gid(p.SecondGlyph), value(p.Value1)] for p in s.PairValueRecord]]
+                for a, s in zip(first, st.PairSet)
+            ]
+            subs.append(dict(pairs=sorted(pairs)))
+        else:
+            c1, c2 = st.ClassDef1.classDefs, st.ClassDef2.classDefs
+            left = [[] for _ in range(st.Class1Count)]
+            right = [[] for _ in range(st.Class2Count)]
+            for g in first:
+                left[c1.get(g, 0)].append(gid(g))
+            for g, c in c2.items():
+                right[c].append(gid(g))
+            subs.append(
+                dict(
+                    left=left,
+                    right=right,
+                    grid=[value(c.Value1) for r in st.Class1Record for c in r.Class2Record],
+                )
+            )
+    kern.append(subs)
+kern_at = len(data)
+used = sorted({r for _, d in rows for r, _ in d})
+for base, d in rows:
+    d = dict(d)
+    data.extend([base, *(d.get(r, 0) for r in used)])
+
+# Discretionary substitutions stay available in exported fonts. Ligatures and
+# automatic optical swaps do not, the editor owns those decisions.
+gsub = font["GSUB"].table
+gsub.FeatureVariations = None
+gsub.Version = 0x00010000
+features = {}
+for rec in gsub.FeatureList.FeatureRecord:
+    if rec.FeatureTag.startswith("ss") or rec.FeatureTag == "tnum":
+        features[rec.FeatureTag] = {
+            gid(k): gid(v)
+            for i in rec.Feature.LookupListIndex
+            for sub in gsub.LookupList.Lookup[i].SubTable
+            for k, v in sub.mapping.items()
+        }
+    if rec.FeatureTag in ("liga", "aalt", "rlig"):
+        rec.Feature.LookupListIndex = []
+        rec.Feature.LookupCount = 0
+gdef.VarStore = None
+gdef.Version = 0x00010000
+blobs = {}
+for tag in ("GSUB", "GDEF"):
+    raw = font[tag].compile(font)
+    blobs[tag] = [len(data), len(raw)]
+    data.frombytes(raw + b"\0" * (len(raw) % 2))
+
+os2 = font["OS/2"]
+header = dict(
+    glyphs=order,
+    axes=[
+        [a.axisTag, a.minValue, a.defaultValue, a.maxValue, sorted(font["avar"].segments[a.axisTag].items())]
+        for a in font["fvar"].axes
+    ],
+    regions=regions,
+    index=index,
+    cmap={cp: gid(n) for cp, n in sorted(font.getBestCmap().items())},
+    features=features,
+    kern=dict(lookups=kern, at=kern_at, regions=used, rows=len(rows)),
+    marks=classes,
+    blobs=blobs,
+    os2=dict(
+        ranges=[getattr(os2, f"ulUnicodeRange{i}") for i in range(1, 5)],
+        pages=[os2.ulCodePageRange1, os2.ulCodePageRange2],
+        panose=[getattr(os2.panose, k) for k in ("bFamilyType", "bSerifStyle", "bWeight", "bProportion", "bContrast", "bStrokeVariation", "bArmStyle", "bLetterForm", "bMidline", "bXHeight")],
+    ),
+)
+text = json.dumps(header, separators=(",", ":")).encode()
+text += b" " * (-len(text) % 2)
+raw = len(text).to_bytes(4, "little") + text + data.tobytes()
+(ROOT / "masters.bin").write_bytes(gzip.compress(raw, 9, mtime=0))
+print(len(raw), (ROOT / "masters.bin").stat().st_size, "regions", len(regions), "kern rows", len(rows), "text", len(text))

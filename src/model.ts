@@ -1,0 +1,115 @@
+/** The open document: current design, undo history and the morph between two designs. */
+import { calm, read, store } from './dom'
+import { initial, mix, parse, same, type Design } from './types'
+
+type Listener = (design: Design) => void
+const past: Design[] = [],
+  future: Design[] = []
+const listeners: Listener[] = [],
+  saved: (() => void)[] = []
+let before: Design | null = null,
+  frame = 0,
+  morph = 0
+
+export const doc = {
+  /** What the document is. */
+  design: initial,
+  /** What is on screen. Differs from `design` while letters morph. */
+  shown: initial,
+  /** Where this session of changes began, for comparing. */
+  start: initial,
+  sample: 'Signal',
+  phrase: 'Sphinx of black quartz, judge my vow. 0123456789',
+}
+export const onPaint = (fn: Listener) => listeners.push(fn)
+export const onSave = (fn: () => void) => saved.push(fn)
+export const canUndo = () => past.length > 0
+export const canRedo = () => future.length > 0
+
+export function repaint() {
+  frame ||= requestAnimationFrame(() => {
+    frame = 0
+    for (const fn of listeners) fn(doc.shown)
+  })
+}
+export function save() {
+  store('project', { design: doc.design, start: doc.start, sample: doc.sample, phrase: doc.phrase })
+  for (const fn of saved) fn()
+}
+/** Letters travel to the new design instead of jumping. */
+function glide(to: Design) {
+  cancelAnimationFrame(morph)
+  const from = doc.shown
+  if (calm.matches || document.hidden || same(from, to)) {
+    doc.shown = to
+    return repaint()
+  }
+  const begin = performance.now(),
+    length = 420
+  const step = (now: number) => {
+    const t = Math.min(1, Math.max(0, (now - begin) / length)),
+      eased = 1 - (1 - t) ** 3
+    doc.shown = t < 1 ? ({ ...to, ...mix(from, to, eased, false) } as Design) : to
+    for (const fn of listeners) fn(doc.shown)
+    if (t < 1) morph = requestAnimationFrame(step)
+  }
+  morph = requestAnimationFrame(step)
+}
+/** Close the current gesture and remember it as one undo step. */
+export function commit() {
+  if (before && !same(before, doc.design)) {
+    past.push(before)
+    if (past.length > 200) past.shift()
+    future.length = 0
+    before = null
+    save()
+  }
+  before = null
+}
+/** Apply a change. Live changes belong to a gesture that ends with commit(). */
+export function change(partial: Partial<Design>, live = false) {
+  if (!live) commit()
+  before ??= doc.design
+  doc.design = parse({ ...doc.design, ...partial })
+  if (live) {
+    cancelAnimationFrame(morph)
+    doc.shown = doc.design
+    repaint()
+  } else {
+    commit()
+    glide(doc.design)
+  }
+}
+export function step(redo = false) {
+  commit()
+  const from = redo ? future : past
+  if (!from.length) return
+  ;(redo ? past : future).push(doc.design)
+  doc.design = from.pop()!
+  glide(doc.design)
+  save()
+}
+/** Typefaces that were open before. The last six stay within reach. */
+export type Kept = { design: Design; at: number }
+export const recent = () => read<Kept[]>('recent', []).filter((r) => r?.design?.name)
+function keep(old: Design, next: Design) {
+  const list = recent().filter((r) => r.design.name !== old.name && !same(r.design, next))
+  const worth = !same(old, next) && !same(old, initial)
+  store('recent', worth ? [{ design: old, at: Date.now() }, ...list].slice(0, 6) : list)
+}
+/** Open another design as the new starting point. */
+export function open(design: Design) {
+  commit()
+  keep(doc.design, design)
+  change(design)
+  doc.start = doc.design
+  save()
+}
+export function restore() {
+  const old = read<any>('project', {})
+  if (old.design) doc.design = parse(old.design)
+  doc.start = old.start ? parse(old.start) : doc.design
+  if (typeof old.sample === 'string' && old.sample.trim()) doc.sample = old.sample.slice(0, 125)
+  if (typeof old.phrase === 'string' && old.phrase) doc.phrase = old.phrase.slice(0, 400)
+  doc.shown = doc.design
+}

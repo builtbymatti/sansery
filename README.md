@@ -1,0 +1,98 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/hero-dark.webp">
+  <img src="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/hero-light.webp" alt="The words Fonts by your agent, drawn as large letters with guide lines and handles">
+</picture>
+
+# Sansery
+
+Tell your agent what kind of sans serif you need. With Sansery it draws one, looks at it, corrects it and puts the font files on your computer. Every version has a link that opens it in the editor, where you can change it by hand, down to single letters.
+
+Everything runs on your own computer and needs no account. The fonts are yours to use, also commercially.
+
+## Add it to your agent
+
+You need [Node.js](https://nodejs.org) 22.13 or newer.
+
+```sh
+claude mcp add --scope user sansery -- npx -y sansery    # Claude Code
+codex mcp add sansery -- npx -y sansery                  # Codex
+grok mcp add sansery -- npx -y sansery                   # Grok Build
+agy mcp add sansery -- npx -y sansery                    # Antigravity
+copilot mcp add sansery -- npx -y sansery                # GitHub Copilot
+opencode mcp add sansery --global -- npx -y sansery      # opencode
+```
+
+Any other client needs the command `npx` with the arguments `-y` and `sansery`.
+
+Then ask for a typeface:
+
+> Draw a sturdy sans for my bike shop. Wide, a bit rounded, with deep notches where the strokes meet. Show me the word "Kettenöl".
+
+## Change it by hand
+
+Your agent sends a link along with every version. Open it, pull and slide until it looks right, then press **Copy for agent**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/copy-dark.webp">
+  <img src="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/copy-light.webp" alt="The menu Copy for agent with the entries Message, Only the link and Only the settings">
+</picture>
+
+- **Message** holds the link and asks your agent to build the font.
+- **Only the link** opens the same design in any Sansery editor.
+- **Only the settings** is the design as JSON.
+
+Paste any of them into the chat. Your agent continues from there and builds the files itself, so you have nothing to download. If you would rather have the files yourself, press **Export**.
+
+## The editor
+
+`npx sansery` opens it without an agent.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/editor-dark.webp">
+  <img src="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/editor-light.webp" alt="The Sansery editor with a large word on the canvas and cards for weight, width, slant and more">
+</picture>
+
+Each card shows the exact part of a letter it changes. There are 33 of them, for strokes, heights, curves, endings, corners, serifs and spacing. Most work on a single letter too, and you can move its points. Press `/` to find anything by an everyday word such as "pointy" or "typewriter", and `?` for all keys.
+
+Start from Signal or one of 14 presets, or mix four of them:
+
+<img src="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/presets.svg" alt="The names of all presets, each set in its own typeface">
+
+Export gives you TTF, WOFF2 and CSS with a test page, a family with italics, or a word as SVG.
+
+## Without an editor or an agent
+
+A link is enough to build the font files:
+
+```sh
+npx sansery build "http://localhost:7267/#name=Canal+Sans&weight=700&traps=80"
+npx sansery build "<link>" --weights 400,700 --italics --out ./fonts
+```
+
+`npx sansery --help` lists all options.
+
+## What your agent can do
+
+| Tool               | What it does                                                   |
+| ------------------ | -------------------------------------------------------------- |
+| `describe_studio`  | Lists every control with its range, the alternates and presets |
+| `design_typeface`  | Starts or changes a design and returns its link                |
+| `proof_typeface`   | Draws a picture of the typeface with your words                |
+| `explore_typeface` | Draws up to nine relatives of a design to choose from          |
+| `inspect_letter`   | Shows one letter with numbered points, so it can be redrawn    |
+| `export_typeface`  | Writes the font files into a new folder in `~/Sansery`         |
+
+Two settings can be passed as environment variables. `SANSERY_OUT` changes the folder for fonts. `SANSERY_EDITOR` makes links lead to an editor you host yourself.
+
+## Good to know
+
+- Every design grows out of one sans serif. You cannot load other fonts.
+- You get one file per style, not a variable font. The files have no hinting, so check small sizes on Windows.
+- There are 797 glyphs for 568 characters, mostly Latin.
+- Links work while an agent or `npx sansery` is running on the same computer. The address holds the whole design, so it opens in any other copy of the editor too.
+
+## License
+
+The code is [MIT](LICENSE). The outlines start from [Mona Sans](https://github.com/github/mona-sans) by GitHub and Degarism, so every font you export is under the [SIL Open Font License](engine/OFL.txt). You can use, sell with a product, change and share it, but not name it Mona. Keep the license file next to the font.
+
+The interface is set in Host Grotesk and Geist Mono. All notices are in [NOTICES.txt](public/NOTICES.txt). To work on Sansery, read [CONTRIBUTING.md](CONTRIBUTING.md).

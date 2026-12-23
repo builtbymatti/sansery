@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d0d0c" />
+    <title>Sansery: fonts by your agent</title>
+    <meta
+      name="description"
+      content="Tell your agent what you need. With Sansery it draws a sans serif, corrects it with you and hands you the font files. Free, open source and on your own computer."
+    />
+    <meta property="og:title" content="Fonts by your agent" />
+    <meta
+      property="og:description"
+      content="Tell it what you need. With Sansery it draws a sans serif, looks at it, corrects it and hands you the font files."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://sansery.com/" />
+    <meta property="og:image" content="https://sansery.com/card.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://sansery.com/" />
+    <link rel="preload" href="./fonts/headline.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./fonts/text.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="icon" href="./favicon.ico" sizes="32x32" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="stylesheet" href="./style.css" />
+    <noscript>
+      <style>
+        button:not(#wake),
+        .name,
+        .picks,
+        #words,
+        .cell input,
+        .wall .lead p {
+          display: none !important;
+        }
+        .hint {
+          visibility: hidden;
+        }
+        .source {
+          margin-right: var(--pad) !important;
+        }
+      </style>
+    </noscript>
+    <script>
+      try {
+        if (localStorage.getItem('sansery.theme') === 'light')
+          document.documentElement.dataset.theme = 'light'
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="rails frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+    <header class="bar" id="bar">
+      <i class="line" aria-hidden="true"></i>
+      <div class="frame cells">
+        <a class="brand" href="#top" aria-label="Sansery, back to the top">
+          <svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">
+            <clipPath id="block"><path d="M0 0H48V48H0Z" /></clipPath>
+            <path d="M0 0H48V7L12 15V22.5L48 14.5V48H0V41L36 33V25.5L0 33.5Z" />
+            <g clip-path="url(#block)">
+              <path
+                class="plug"
+                d="M11 14.4L49 6V15.1L11 23.5Z"
+                transform="translate(37.5 -8.3)"
+                data-out="37.5px, -8.3px"
+              />
+              <path
+                class="plug"
+                d="M37 33.6L-1 42V32.9L37 24.5Z"
+                transform="translate(-37.5 8.3)"
+                data-out="-37.5px, 8.3px"
+              />
+            </g>
+          </svg>
+          <span>Sansery</span>
+        </a>
+        <nav aria-label="Main">
+          <a href="#agents">Setup</a>
+          <a href="#controls">Controls</a>
+          <a href="./editor/" data-editor>Editor</a>
+        </nav>
+        <div class="tools">
+          <a class="source" href="#end" data-source><span>Open source</span></a>
+          <button
+            type="button"
+            class="swap"
+            id="swap"
+            aria-label="Swap black and white"
+            title="Swap black and white"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path fill="none" stroke="currentColor" stroke-width="1.3" d="M3.6 3.6H16.4V16.4H3.6Z" />
+              <path fill="currentColor" d="M3.6 3.6L16.4 16.4H3.6Z" />
+            </svg>
+          </button>
+          <button type="button" class="copy small" data-copy="prompt">
+            <span>Copy agent prompt</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top">
+        <canvas id="lamp" aria-hidden="true"></canvas>
+        <div class="stage" id="stage">
+          <h1 class="frame">Fonts by <br />your&nbsp;agent</h1>
+          <div class="frame pit"></div>
+          <svg class="drawing" aria-hidden="true">
+            <g id="levels"></g>
+            <path id="ink" />
+          </svg>
+          <input
+            id="words"
+            type="text"
+            maxlength="28"
+            aria-label="Words in the headline. Type your own."
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+          />
+          <i id="caret" aria-hidden="true"></i>
+          <div id="names" aria-hidden="true"></div>
+          <div id="pulls">
+            <svg class="drawing" aria-hidden="true"><path id="guides" /></svg>
+          </div>
+        </div>
+        <div class="plate">
+          <div class="rule"><b></b></div>
+          <div class="frame cells">
+            <p class="pitch">
+              Tell it what you need. With Sansery it draws a sans serif, looks at it, corrects it and
+              hands you the font files.
+            </p>
+            <div class="hint">
+              <p>
+                That headline is live. Pull a point to redraw it, or <span class="mouse">click</span
+                ><span class="touch">tap</span> it and type.
+              </p>
+              <button type="button" class="plain" id="shuffle">
+                <svg class="slot" viewBox="0 0 20 20" aria-hidden="true">
+                  <g data-fly="right">
+                    <path
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.3"
+                      d="M2.8 6H6.4L12.4 14H14M2.8 14H6.4L12.4 6H14"
+                    />
+                    <path fill="currentColor" d="M13.4 2.9V9.1L17.6 6ZM13.4 10.9V17.1L17.6 14Z" />
+                  </g>
+                </svg>
+                <span>Shuffle</span>
+              </button>
+            </div>
+            <button type="button" class="copy big" data-copy="prompt">
+              <span>Copy agent prompt</span>
+            </button>
+            <noscript>
+              <a class="copy big" href="#prompt"><span>Read the agent prompt</span></a>
+            </noscript>
+          </div>
+        </div>
+      </section>
+
+      <section class="setup" id="agents">
+        <div class="rule"></div>
+        <div class="frame cells paste">
+          <h2>Paste it. Your&nbsp;agent does&nbsp;the&nbsp;setup.</h2>
+          <button type="button" class="copy big" data-copy="prompt">
+            <span>Copy agent prompt</span>
+          </button>
+        </div>
+        <div class="rule"></div>
+        <div
+          class="frame clients"
+          role="group"
+          aria-label="Setup by hand, pick your agent"
+          id="clients"
+        ></div>
+        <div class="rule"></div>
+        <div class="frame cells by-hand">
+          <p>
+            Or run one line yourself, then restart <span id="client-title">Claude Code</span>.
+            <span id="client-note"></span>
+          </p>
+          <div>
+            <code id="command" tabindex="0"></code>
+            <button type="button" class="plain" data-copy="command"><span>Copy</span></button>
+          </div>
+        </div>
+        <div class="rule"></div>
+        <details class="frame reader" id="reader" open>
+          <summary>
+            <span>Read the prompt first</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path fill="none" stroke="currentColor" stroke-width="1.3" d="M3 10H17" />
+              <path fill="none" stroke="currentColor" stroke-width="1.3" d="M10 3V17" />
+            </svg>
+          </summary>
+          <pre id="prompt" tabindex="0" aria-label="Agent prompt"></pre>
+        </details>
+        <script>
+          // Folded for everyone who can unfold it or copy it with a button.
+          document.getElementById('reader').open = false
+        </script>
+        <div class="rule"></div>
+      </section>
+
+      <section class="talk" id="talk">
+        <div class="rule"><b class="far"></b></div>
+        <div class="split">
+          <canvas id="noon" aria-hidden="true"></canvas>
+          <div class="turns">
+            <h2>Then tell it what you’re after.</h2>
+            <ol id="turns"></ol>
+          </div>
+          <div class="bench" aria-hidden="true">
+            <svg id="bench"></svg>
+            <div class="readout" id="readout"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="layers" id="letter">
+        <div class="rule"><b></b></div>
+        <div class="frame">
+          <div class="say">
+            <h2>Pull once,<br />797 glyphs follow.</h2>
+            <p>
+              Sansery finds the stems, stroke ends and corners of a letter by their shape. So a change
+              lands on every letter that has the part, accents and numbers included.
+            </p>
+          </div>
+          <svg
+            id="sheets"
+            role="img"
+            aria-label="A letter taken apart into five sheets, from the source outline to the finished shape"
+          ></svg>
+        </div>
+      </section>
+
+      <section class="wall" id="controls">
+        <div class="frame grid" id="wall">
+          <div class="lead">
+            <h2>33 controls.<br />Try any of them.</h2>
+            <p class="mouse">Move across a cell to test it. Click to keep the change in your font.</p>
+            <p class="touch">Slide across a cell to change your font.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="desk" id="desk">
+        <div class="frame cells">
+          <h2>Or do it by&nbsp;hand.</h2>
+          <p>
+            Every typeface your agent draws has a link that opens it in the editor. Change what you like,
+            down to single letters. Then copy it back for your agent to build, or export it yourself.
+          </p>
+        </div>
+        <div class="frame window" id="window">
+          <button type="button" id="wake" aria-label="Start the editor here">
+            <picture>
+              <source
+                media="(min-width: 561px) and (max-width: 900px)"
+                srcset="./editor-tablet.webp"
+                width="1560"
+                height="1800"
+              />
+              <source
+                media="(max-width: 560px)"
+                srcset="./editor-phone.webp"
+                width="780"
+                height="1440"
+              />
+              <img
+                src="./editor.webp"
+                width="2880"
+                height="1800"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+            </picture>
+          </button>
+        </div>
+        <div class="frame cells under">
+          <button type="button" class="plain" id="wake-text"><span>Start it right here</span></button>
+          <a class="plain" href="./editor/" data-editor>
+            <span>Open it full size</span>
+            <svg class="slot" viewBox="0 0 20 20" aria-hidden="true">
+              <g data-fly="corner">
+                <path fill="none" stroke="currentColor" stroke-width="1.3" d="M4.5 15.5L13 7" />
+                <path fill="currentColor" d="M7.5 4H16V12.5Z" />
+              </g>
+            </svg>
+          </a>
+        </div>
+      </section>
+
+      <section class="yours" id="yours">
+        <div class="rule"><b></b></div>
+        <div class="frame">
+          <svg
+            id="specimen"
+            role="img"
+            aria-label="Alphabet and numbers in the typeface made on this page"
+          ></svg>
+        </div>
+        <div class="rule"></div>
+        <div class="frame cells">
+          <p class="pitch">
+            This is the typeface from the top of the page, the way you left it. Every headline here uses
+            it too.
+          </p>
+          <label class="name">
+            <span>Name it</span>
+            <input
+              id="name"
+              type="text"
+              maxlength="40"
+              spellcheck="false"
+              autocomplete="off"
+              value="My Sans"
+            />
+          </label>
+          <button type="button" class="take" id="take">
+            <span>Download the font</span>
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path fill="none" stroke="currentColor" stroke-width="1.3" d="M4 16.8H16" />
+              <svg class="slot" viewBox="0 0 20 15.4">
+                <g data-fly="down">
+                  <path fill="none" stroke="currentColor" stroke-width="1.3" d="M10 2.8V10" />
+                  <path fill="currentColor" d="M5.9 8.8H14.1L10 13.6Z" />
+                </g>
+              </svg>
+            </svg>
+          </button>
+        </div>
+        <div class="rule"></div>
+      </section>
+    </main>
+
+    <footer class="end" id="end">
+      <canvas id="dawn" aria-hidden="true"></canvas>
+      <div class="rule"><b class="far"></b></div>
+      <div class="frame cells">
+        <p class="pitch">
+          Free and open source. The code is MIT, the fonts you make are under the Open Font License.
+        </p>
+        <nav aria-label="Footer">
+          <a href="./editor/" data-editor>Editor</a>
+          <a href="https://www.npmjs.com/package/sansery">npm package</a>
+          <!-- repository -->
+          <a href="./NOTICES.txt">Licenses</a>
+          <!-- legal -->
+          <a href="https://github.com/github/mona-sans">Based on Mona Sans</a>
+        </nav>
+        <button type="button" class="copy big" data-copy="prompt"><span>Copy agent prompt</span></button>
+      </div>
+      <div class="rule"></div>
+      <div class="frame mark"><svg id="wordmark" role="img" aria-label="Sansery"></svg></div>
+    </footer>
+    <div id="said" class="hush" role="status" aria-live="polite"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

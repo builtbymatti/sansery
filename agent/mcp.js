@@ -1,0 +1,324 @@
+/** The tools an agent designs with. */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { z } from 'zod'
+import { Resvg } from '@resvg/resvg-js'
+import { engine } from '../engine/node.js'
+import { charmap } from '../engine/font.js'
+import { linePath, pathData } from '../engine/text.js'
+import { settingsFor, stem } from '../engine/outline.js'
+import { brief, readDesign } from '../engine/link.js'
+import { editor, keep, link, version } from './editor.js'
+import { save } from './files.js'
+import {
+  alternates,
+  bearings,
+  blend,
+  controls,
+  designs,
+  familyOnly,
+  groups,
+  initial,
+  needs,
+  parseDesign,
+  vary,
+  weights,
+  withLocks,
+} from '../engine/design.js'
+
+const server = new McpServer(
+  { name: 'sansery', version },
+  {
+    instructions: `Sansery draws sans serif typefaces together with a person.
+1. Call describe_studio once, then design_typeface and proof_typeface. Look at each proof yourself and correct what is off before you show it.
+2. Every design has a link. Send it with each proof, as a clickable link, and say that they can change the typeface by hand there.
+3. "Copy for agent" in the editor gives them a message with a new link. Once they paste it, that link is the current design. Pass it to the tools as it is, never go back to an older one, and leave locked values alone.
+4. When they are happy, export_typeface writes the font files on this computer. If the font is for the project you work in, copy the files there.`,
+  },
+)
+const whole = (spec) => z.int().min(spec.min).max(spec.max)
+const numbers = Object.fromEntries(
+  Object.entries(controls).map(([k, c]) => [
+    k,
+    whole(c)
+      .optional()
+      .describe(c.label + '. ' + c.tip),
+  ]),
+)
+const changeable = z.strictObject({
+  name: z.string().min(1).max(40).optional(),
+  ...numbers,
+  features: z
+    .array(z.enum(Object.keys(alternates)))
+    .max(11)
+    .optional(),
+  locks: z
+    .array(z.enum(Object.keys(controls)))
+    .optional()
+    .describe('Attributes the person wants left alone.'),
+  glyphs: z
+    .record(z.string(), z.record(z.string(), z.int()))
+    .optional()
+    .describe(
+      'Offsets for single letters by glyph name, added to the family value. {"a":{"weight":30,"left":-10}}',
+    ),
+  points: z
+    .record(z.string(), z.record(z.string(), z.tuple([z.number(), z.number()])))
+    .optional()
+    .describe('Moved points by glyph name and point number, [dx, dy] in 1/1000 em. See inspect_letter.'),
+  pairs: z
+    .record(z.string(), z.int().min(-400).max(400))
+    .optional()
+    .describe('Extra kerning by two glyph names. {"A V":-20}'),
+})
+/** Designs travel as links, so an agent never has to repeat forty values. */
+const given = z
+  .string()
+  .describe('The link of the design, from these tools or from the person. A design as JSON works too.')
+const text = (value) => ({ type: 'text', text: JSON.stringify(value) })
+function tool(name, description, inputSchema, run, readOnlyHint = true) {
+  server.registerTool(
+    name,
+    {
+      description,
+      inputSchema,
+      annotations: { readOnlyHint, destructiveHint: false, openWorldHint: false },
+    },
+    async (args) => {
+      try {
+        return { content: await run(args) }
+      } catch (e) {
+        return { isError: true, content: [text({ message: e.message })] }
+      }
+    },
+  )
+}
+const png = (svg) => ({
+  type: 'image',
+  mimeType: 'image/png',
+  data: new Resvg(svg, { font: { loadSystemFonts: false } }).render().asPng().toString('base64'),
+})
+const byLabel = (label) => designs.find((p) => p.label === label).values
+const presetName = z.enum(designs.map((p) => p.label))
+
+tool(
+  'describe_studio',
+  'List every control with its range and meaning, the alternates, presets, characters and the starting design. Call this first.',
+  {},
+  async () => {
+    const { m } = await engine()
+    return [
+      text({
+        initial,
+        groups,
+        controls,
+        letterOnly: bearings,
+        familyOnly,
+        needs,
+        alternates,
+        // A preset sets everything, so only what differs from `initial` is worth reading.
+        presets: Object.fromEntries(
+          designs.map(({ label, values }) => {
+            const { name, ...rest } = brief({ name: label, ...values })
+            return [label, rest]
+          }),
+        ),
+        weights,
+        characters: Object.keys(m.cmap)
+          .map((cp) => String.fromCodePoint(+cp))
+          .join(''),
+        notes:
+          'ss03 and ss04 exclude each other. ss08 turns on tnum. `needs` lists controls that do nothing until another one is set. Family names cannot contain Mona. Exported fonts stay under the SIL Open Font License. A link lists every value that differs from `initial`.',
+      }),
+    ]
+  },
+)
+tool(
+  'design_typeface',
+  'Create or edit a design. Start from a preset, a blend of two presets, or an earlier design as base. Then apply changes. Lists and letter edits in changes replace the old ones. Locked attributes of the base stay as they are. Returns the design and its link.',
+  {
+    base: given.optional(),
+    preset: presetName.optional(),
+    mix: z
+      .strictObject({ from: presetName, to: presetName, amount: z.number().min(0).max(1) })
+      .optional(),
+    changes: changeable.optional(),
+  },
+  async ({ base, preset, mix, changes = {} }) => {
+    if (preset && mix) throw Error('Choose a preset or a mix.')
+    const seed = base ? readDesign(base) : parseDesign(initial)
+    const look = preset
+      ? byLabel(preset)
+      : mix
+        ? blend(byLabel(mix.from), byLabel(mix.to), mix.amount)
+        : {}
+    const { locks, ...rest } = changes
+    const design = parseDesign({
+      ...withLocks(seed, { ...look, ...rest }),
+      locks: locks ?? seed.locks,
+    })
+    return [text({ link: await link(design), design })]
+  },
+)
+tool(
+  'proof_typeface',
+  'Render a PNG of a design with your own words, the alphabet and figures. Returns the link to send along with it.',
+  {
+    design: given,
+    sample: z.string().trim().min(1).max(64).optional(),
+    light: z.boolean().optional(),
+  },
+  async ({ design, sample = 'Signal', light }) => {
+    const d = readDesign(design),
+      studio = await engine()
+    const row = (words, y, most) => {
+      const { width } = linePath(studio, d, words)
+      const k = Math.min(most, 1100 / Math.max(1, width))
+      return `<path d="${linePath(studio, d, words, 600 - (width * k) / 2, y, k).d}"/>`
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560"><rect width="100%" height="100%" fill="${light ? '#fff' : '#101010'}"/><g fill="${light ? '#101010' : '#fff'}">${row(sample, 236, 0.21)}${row('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 356, 0.05)}${row('abcdefghijklmnopqrstuvwxyz', 424, 0.05)}${row('0123456789 &?!@ “Hand” minimum', 492, 0.05)}</g></svg>`
+    return [
+      png(svg),
+      text({
+        link: await link(d),
+        next: 'Send the person this link with the picture. They can change the typeface by hand there, then "Copy for agent" gives them a message for you.',
+      }),
+    ]
+  },
+)
+tool(
+  'explore_typeface',
+  'Make relatives of a design and show them side by side in one numbered PNG. Pick one and continue from it. The same seed gives the same set. Locked attributes stay.',
+  {
+    design: given,
+    amount: z
+      .number()
+      .min(0.05)
+      .max(1)
+      .default(0.45)
+      .describe('0.05 is nearly the same, 1 is anything goes.'),
+    count: z.int().min(1).max(9).default(6),
+    seed: z.int().min(0).default(1),
+    sample: z.string().trim().min(1).max(16).default('Rag'),
+  },
+  async ({ design, amount, count, seed, sample }) => {
+    const d = readDesign(design),
+      studio = await engine()
+    let state = seed + 1
+    const random = () => {
+      state = (state + 0x6d2b79f5) | 0
+      let t = Math.imul(state ^ (state >>> 15), 1 | state)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    const list = Array.from({ length: count }, () => parseDesign(vary(d, amount, random)))
+    const columns = count === 4 ? 2 : Math.min(3, count),
+      rows = Math.ceil(count / columns),
+      marks = digits(studio)
+    const cells = list.map((one, i) => {
+      const x = (i % columns) * 400,
+        y = Math.floor(i / columns) * 240
+      const { width } = linePath(studio, one, sample),
+        k = Math.min(0.16, 340 / Math.max(1, width))
+      return `<path d="${linePath(studio, one, sample, x + 200 - (width * k) / 2, y + 168, k).d}" fill="#fff"/><path d="${marks.label(String(i), x + 14, y + 26)}" fill="#999"/>`
+    })
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${columns * 400}" height="${rows * 240}"><rect width="100%" height="100%" fill="#101010"/>${cells.join('')}</svg>`
+    const links = await Promise.all(list.map(link))
+    return [png(svg), text({ variations: links.map((link, number) => ({ number, link })) })]
+  },
+)
+tool(
+  'inspect_letter',
+  'Show one letter large with numbered points and return its points, stroke ends, joins and measurements. Use the point numbers in `points` to redraw it by hand.',
+  {
+    design: given,
+    letter: z.string().min(1).max(40).describe('A character, or a glyph name such as a.ss05'),
+  },
+  async ({ design, letter }) => {
+    const d = readDesign(design),
+      studio = await engine()
+    const { m } = studio
+    const name =
+      m.ids.has(letter) && [...letter].length > 1
+        ? letter
+        : m.glyphs[charmap(m, d.features).get(letter.codePointAt(0)) ?? 0]
+    if (name === '.notdef') throw Error('The font has no letter ' + letter)
+    const g = studio.draw(name, d)
+    const round = (v) => Math.round(v * 10) / 10
+    if (!g.points)
+      return [
+        text({
+          name,
+          note: 'This letter is assembled from other letters. Edit those instead.',
+          parts: g.parts?.map((p) => p.name) ?? [],
+          advance: round(g.advance),
+        }),
+      ]
+    const k = 0.72,
+      left = 500 - (g.advance * k) / 2,
+      base = 760
+    const px = (x) => round(left + x * k),
+      py = (y) => round(base - y * k)
+    const { xs, ys, on, ends } = g.points
+    let lines = ''
+    for (const y of [g.metrics.cap, g.metrics.xh, 0, g.metrics.desc])
+      lines += `<path d="M0 ${py(y)}H1000" stroke="#0003" fill="none"/>`
+    const marks = digits(studio)
+    const dots = [...xs].map((x, i) => {
+      const X = px(x),
+        Y = py(ys[i])
+      const shape = on[i]
+        ? `<rect x="${X - 4}" y="${Y - 4}" width="8" height="8" fill="#000"/>`
+        : `<circle cx="${X}" cy="${Y}" r="3.5" fill="#fff" stroke="#000"/>`
+      return shape + `<path d="${marks.label(String(i), X + 7, Y - 6)}" fill="#c00"/>`
+    })
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect width="100%" height="100%" fill="#fff"/>${lines}<path d="${pathData(g.contours, left, base, k)}" fill="#0002" stroke="#000"/>${dots.join('')}</svg>`
+    return [
+      png(svg),
+      text({
+        name,
+        advance: round(g.advance),
+        metrics: Object.fromEntries(Object.entries(g.metrics).map(([key, v]) => [key, round(v)])),
+        points: [...xs].map((x, i) => [i, round(x), round(ys[i]), on[i] ? 'corner' : 'handle']),
+        contourEnds: ends,
+        strokeEnds: g.caps.map((c) => ({ x: round(c.x), y: round(c.y), type: c.type })),
+        joins: g.joins.map((j) => ({ x: round(j.x), y: round(j.y) })),
+        edits: { offsets: d.glyphs[stem(name)] ?? {}, points: d.points[name] ?? {} },
+        effective: Object.fromEntries(
+          Object.keys(controls)
+            .filter((c) => !familyOnly.includes(c))
+            .map((c) => [c, settingsFor(d, name)[c]]),
+        ),
+      }),
+    ]
+  },
+)
+/** Point numbers are drawn with the engine itself, so no installed font is needed. */
+function digits(studio) {
+  const small = parseDesign({ ...initial, weight: 560, optical: 0, spacing: 20 })
+  return { label: (s, x, y) => linePath(studio, small, s, x, y, 0.015).d }
+}
+tool(
+  'export_typeface',
+  'Build the font files on this computer, in a new folder inside ~/Sansery or the folder in SANSERY_OUT. Returns the folder and its files. kit is one cut with TTF, WOFF2, CSS and specimen. family makes several weights from the same design, with italics if wanted. svg draws `text` as vector outlines.',
+  {
+    design: given,
+    format: z.enum(['kit', 'family', 'ttf', 'woff2', 'svg', 'json', 'html']).default('kit'),
+    styles: z
+      .array(z.enum(Object.keys(weights)))
+      .optional()
+      .describe('Weights for a family, such as ["400","700"]'),
+    italics: z.boolean().optional(),
+    text: z.string().max(200).optional(),
+  },
+  async ({ design, format, styles, italics, text: words }) => {
+    const d = readDesign(design)
+    const options = { italics, text: words, ...(styles?.length ? { styles: styles.map(Number) } : {}) }
+    return [text({ ...(await save(d, format, options)), link: await link(d) })]
+  },
+  false,
+)
+// Links from earlier conversations open again as soon as the agent is back.
+keep().unref()
+editor()
+await server.connect(new StdioServerTransport())

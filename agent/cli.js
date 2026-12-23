@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+/** npx sansery: an MCP server for agents, the editor for people, and a build command for both. */
+import { spawn } from 'node:child_process'
+import { parseArgs, styleText } from 'node:util'
+import { editor, keep, ready, version } from './editor.js'
+
+const help = `Sansery ${version}
+
+npx sansery                  opens the editor on this computer
+npx sansery build "<link>"   builds the font files from an editor link or a saved design file
+
+Options for build
+  --format    kit (default), family, ttf, woff2, svg, html or json
+  --weights   for a family, such as 400,700
+  --italics   adds italics to a family
+  --text      the words for svg
+  --out       folder for the files. Without it they go to a new folder in ~/Sansery
+
+As an MCP server
+  Claude Code   claude mcp add --scope user sansery -- npx -y sansery
+  Codex         codex mcp add sansery -- npx -y sansery
+  Others        command "npx", arguments "-y" and "sansery"
+`
+async function build(source, options) {
+  const { readDesign } = await import('../engine/link.js')
+  const { save } = await import('./files.js')
+  const { readFile } = await import('node:fs/promises')
+  if (!source) throw Error('Add the link, in quotes: npx sansery build "<link>"')
+  const design = readDesign(source.endsWith('.json') ? await readFile(source, 'utf8') : source)
+  const { folder, files } = await save(
+    design,
+    options.format ?? (options.weights || options.italics ? 'family' : 'kit'),
+    {
+      italics: options.italics,
+      text: options.text,
+      ...(options.weights ? { styles: options.weights.split(',').map(Number) } : {}),
+    },
+    options.out,
+  )
+  console.log([`${design.name} is in ${folder}`, ...files.map((f) => '  ' + f)].join('\n'))
+}
+/** Shows an address in the browser. BROWSER=none keeps it closed. */
+function show(address) {
+  if (process.env.BROWSER === 'none') return
+  const [command, ...rest] =
+    { darwin: ['open'], win32: ['rundll32', 'url.dll,FileProtocolHandler'] }[process.platform] ??
+    (process.env.DISPLAY || process.env.WAYLAND_DISPLAY ? ['xdg-open'] : [])
+  if (!command) return
+  // Without a browser the address in the terminal is enough.
+  spawn(command, [...rest, address], { stdio: 'ignore', detached: true })
+    .on('error', () => {})
+    .unref()
+}
+async function open() {
+  if (!ready()) throw Error('The editor is not built yet. Run npm run build first.')
+  const address = await editor()
+  keep()
+  console.log(`
+  ${styleText('bold', 'Sansery')} is running at ${styleText('underline', address)}
+
+  To let your agent design with you, add it once:
+    Claude Code   claude mcp add --scope user sansery -- npx -y sansery
+    Codex         codex mcp add sansery -- npx -y sansery
+    Others        command "npx", arguments "-y" and "sansery"
+
+  Ctrl C stops the editor. Your work stays in the browser.
+`)
+  show(address)
+}
+try {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      format: { type: 'string' },
+      weights: { type: 'string' },
+      italics: { type: 'boolean' },
+      text: { type: 'string' },
+      out: { type: 'string' },
+      help: { type: 'boolean', short: 'h' },
+      version: { type: 'boolean', short: 'v' },
+    },
+  })
+  const [command, source] = positionals
+  if (values.help || command === 'help') console.log(help)
+  else if (values.version) console.log(version)
+  else if (command === 'build') await build(source, values)
+  else if (command) throw Error(`There is no command "${command}". Try npx sansery --help`)
+  // Agents talk through a pipe. A person sits at a terminal.
+  else if (process.stdin.isTTY) await open()
+  else await import('./mcp.js')
+} catch (e) {
+  console.error(e.message)
+  process.exitCode = 1
+}

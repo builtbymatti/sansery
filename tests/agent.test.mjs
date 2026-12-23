@@ -1,0 +1,195 @@
+/** The package as an agent and a terminal use it. Needs `npm run build` first. */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { promisify } from 'node:util'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { readDesign, toLine } from '../engine/link.js'
+import { initial, parseDesign } from '../engine/design.js'
+
+const cli = new URL('../agent/cli.js', import.meta.url).pathname
+const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+const canal = parseDesign({ ...initial, name: 'Canal Sans', weight: 640 })
+
+/** Starts the server the way agents do and gives it a folder of its own. */
+async function agent(run, env = {}) {
+  const out = await mkdtemp(join(tmpdir(), 'sansery-test-')),
+    client = new Client({ name: 'test', version: '1.0' }),
+    transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [cli],
+      env: { ...process.env, SANSERY_OUT: out, ...env },
+    })
+  const ask = (name, args = {}) => client.callTool({ name, arguments: args })
+  const call = async (name, args) => {
+    const { isError, content } = await ask(name, args)
+    assert(!isError, content[0]?.text)
+    const words = content.find((c) => c.type === 'text'),
+      image = content.find((c) => c.type === 'image')
+    return { ...JSON.parse(words.text), image: image && Buffer.from(image.data, 'base64') }
+  }
+  try {
+    await client.connect(transport)
+    await run({ client, ask, call, out, pid: transport.pid })
+  } finally {
+    await client.close()
+    await rm(out, { recursive: true, force: true })
+  }
+}
+const isPng = (image) => assert.equal(image.subarray(1, 4).toString(), 'PNG')
+
+test('an agent designs, looks, corrects and exports', () =>
+  agent(async ({ client, ask, call, out }) => {
+    assert.deepEqual(client.getServerVersion(), { name: 'sansery', version })
+    assert.match(client.getInstructions(), /Copy for agent/)
+    assert.equal((await client.listTools()).tools.length, 6)
+    const studio = await call('describe_studio')
+    assert.deepEqual(studio.initial, initial)
+
+    const { link, design } = await call('design_typeface', {
+      preset: 'Crate',
+      changes: { name: 'Meridian', traps: 95, width: 105, features: ['ss06', 'ss07', 'ss01'] },
+    })
+    assert.deepEqual([design.name, design.traps, design.width], ['Meridian', 95, 105])
+    assert.deepEqual(readDesign(link), design)
+
+    const proof = await call('proof_typeface', { design: link, sample: 'Meridian' })
+    isPng(proof.image)
+    assert(proof.image.byteLength > 7000)
+    assert.equal(proof.link, link)
+
+    const letter = await call('inspect_letter', { design: link, letter: 'n' })
+    isPng(letter.image)
+    assert(letter.points.length > 10)
+    const moved = await call('design_typeface', {
+      base: link,
+      changes: { points: { n: { 0: [0, 12] } }, locks: ['traps', 'width'] },
+    })
+    assert.deepEqual(moved.design.points, { n: { 0: [0, 12] } })
+
+    // Locked values survive whatever comes next.
+    const mixed = await call('design_typeface', {
+      base: moved.link,
+      mix: { from: 'Pill', to: 'Crate', amount: 0.5 },
+    })
+    assert.deepEqual([mixed.design.traps, mixed.design.width], [95, 105])
+    const seeds = { design: moved.link, amount: 0.6, count: 4, seed: 7 }
+    const { variations, image } = await call('explore_typeface', seeds)
+    isPng(image)
+    assert.equal(variations.length, 4)
+    assert.equal(new Set(variations.map((v) => v.link)).size, 4)
+    for (const v of variations) {
+      const d = readDesign(v.link)
+      assert.deepEqual([d.name, d.traps, d.width], ['Meridian', 95, 105])
+    }
+    assert.deepEqual((await call('explore_typeface', seeds)).variations, variations)
+
+    const kit = await call('export_typeface', { design: link })
+    assert.equal(kit.folder, join(out, 'Meridian'))
+    assert.deepEqual(kit.files.sort(), (await readdir(kit.folder, { recursive: true })).sort())
+    assert.equal((await readFile(join(kit.folder, 'Meridian.woff2'))).subarray(0, 4).toString(), 'wOF2')
+    assert.deepEqual(readDesign(await readFile(join(kit.folder, 'Meridian.json'), 'utf8')), design)
+    const vector = await call('export_typeface', { design: link, format: 'svg', text: 'Hi' })
+    assert.equal(vector.folder, join(out, 'Meridian-2'), 'the first folder is left alone')
+    assert.match(await readFile(join(vector.folder, vector.files[0]), 'utf8'), /^<svg .*<path d="M/)
+
+    // Mistakes come back as words the agent can act on.
+    for (const [name, args, words] of [
+      ['proof_typeface', { design: 'the last one' }, /no Sansery design/],
+      ['inspect_letter', { design: link, letter: '漢' }, /no letter/],
+      [
+        'design_typeface',
+        { preset: 'Pill', mix: { from: 'Pill', to: 'Crate', amount: 0.5 } },
+        /preset or a mix/,
+      ],
+    ]) {
+      const { isError, content } = await ask(name, args)
+      assert(isError)
+      assert.match(content[0].text, words)
+    }
+  }))
+
+test('links open for as long as an agent is there', async () => {
+  let link
+  await agent(async (first) => {
+    link = (await first.call('design_typeface', { preset: 'Pill' })).link
+    const page = await fetch(link)
+    assert.equal(page.status, 200)
+    assert.match(await page.text(), /<title>Sansery/)
+    assert.equal((await fetch(new URL('/../package.json', link))).status, 404)
+    await agent(async (second) => {
+      const other = (await second.call('design_typeface', { preset: 'Pill' })).link
+      if (new URL(link).port === '7267') assert.equal(other, link, 'both share one address')
+      await first.client.close()
+      // The second one takes over, so the link in the first conversation still works.
+      const end = Date.now() + 9000
+      let ok = false
+      while (!ok && Date.now() < end) {
+        await new Promise((r) => setTimeout(r, 200))
+        ok = await fetch(link).then(
+          (r) => r.ok,
+          () => false,
+        )
+      }
+      if (new URL(link).port === '7267') assert(ok, 'the link still opens')
+    })
+  })
+})
+test('the address of the editor can be another one', () =>
+  agent(
+    async ({ call }) => {
+      const { link, design } = await call('design_typeface', { preset: 'Pill' })
+      assert.equal(link, 'https://type.example/editor/#' + toLine(design))
+    },
+    { SANSERY_EDITOR: 'https://type.example/editor/' },
+  ))
+test('the server ends with its agent', async () => {
+  let id
+  await agent(async ({ pid }) => (id = pid))
+  await new Promise((r) => setTimeout(r, 300))
+  assert.throws(() => process.kill(id, 0), { code: 'ESRCH' })
+})
+
+test('one command builds a font from a link', async () => {
+  const out = await mkdtemp(join(tmpdir(), 'sansery-test-'))
+  const run = (...args) =>
+    promisify(execFile)(process.execPath, [cli, ...args], { env: { ...process.env, SANSERY_OUT: out } })
+  const refused = async (words, ...args) =>
+    assert.match(
+      (
+        await run(...args).then(
+          () => assert.fail(args.join()),
+          (e) => e,
+        )
+      ).stderr,
+      words,
+    )
+  const link = 'http://localhost:7267/#' + toLine(canal)
+  try {
+    assert.equal((await run('--version')).stdout.trim(), version)
+    assert.match((await run('--help')).stdout, /npx sansery build "<link>"/)
+    const { stdout } = await run('build', link)
+    assert(stdout.startsWith('Canal Sans is in ' + join(out, 'CanalSans') + '\n'))
+    await access(join(out, 'CanalSans', 'CanalSans.ttf'))
+    const saved = join(out, 'canal.json'),
+      here = join(out, 'here')
+    await writeFile(saved, JSON.stringify(canal))
+    const family = await run('build', saved, '--weights', '400,700', '--italics', '--out', here)
+    assert.equal(family.stdout.match(/\.ttf/g).length, 4)
+    // A named folder gets the new version over the old one.
+    await run('build', link, '--format', 'ttf', '--out', here)
+    await run('build', link, '--format', 'ttf', '--out', here)
+    await refused(/in quotes/, 'build')
+    await refused(/no Sansery design/, 'build', 'http://localhost:7267/')
+    await refused(/no command "biuld"/, 'biuld', link)
+    await refused(/Unknown option/, 'build', link, '--wieghts', '400')
+    await refused(/./, 'build', link, '--format', 'docx')
+    await refused(/./, 'build', link, '--weights', '123')
+  } finally {
+    await rm(out, { recursive: true, force: true })
+  }
+})

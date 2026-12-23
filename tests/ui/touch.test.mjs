@@ -1,0 +1,66 @@
+/** The static web build on a phone: design links, touch, and files that load on demand. */
+import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { ui } from './browser.mjs'
+import { initial } from '../../engine/design.js'
+import { readDesign } from '../../engine/link.js'
+
+ui(
+  'touch editing on the static site',
+  async (t) => {
+    const { page, context } = t
+    const requests = []
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      if (url.hostname !== 'studio.test') return route.abort()
+      requests.push(url.pathname)
+      return route.fulfill({ path: join('dist', url.pathname.slice(8)) })
+    })
+    const shared = { name: 'Mosaic', traps: 95, glyphs: { a: { weight: 60 } } }
+    await page.goto(
+      'https://studio.test/sansery/index.html#design=' + encodeURIComponent(JSON.stringify(shared)),
+    )
+    await page.waitForSelector('#sample')
+    assert.equal(await t.text('#name'), 'Mosaic')
+    assert.equal((await t.saved()).traps, 95)
+    assert(!requests.some((r) => r.endsWith('.wasm')), 'the encoder waits for the export')
+    const cdp = await context.newCDPSession(page)
+    const swipe = async (x, y, dx, dy) => {
+      for (let i = 0; i < 11; i++)
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: i ? 'touchMove' : 'touchStart',
+          touchPoints: [{ x: x + (i * dx) / 10, y: y + (i * dy) / 10 }],
+        })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.waitForTimeout(450)
+    }
+    // Up and down edits, sideways scrolls.
+    const card = await page.locator('.window[data-key="weight"]').boundingBox()
+    await swipe(card.x + 69, card.y + 60, 0, -52)
+    const weight = await t.value('weight')
+    assert(weight > initial.weight)
+    await swipe(card.x + 140, card.y + 45, -130, 12)
+    assert.equal(await t.value('weight'), weight)
+    assert((await page.locator('#axes').evaluate((n) => n.scrollLeft)) > 80)
+    // Drag a point with a finger.
+    await page.tap('[data-view="letter"]')
+    await t.rest()
+    const p = await page.locator('#canvas .knot').first().boundingBox()
+    await swipe(p.x + 4, p.y + 4, 24, -18)
+    assert.equal(Object.keys((await t.saved()).points).length, 1)
+    // Links hold the whole design, in one readable line.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.tap('#hand')
+    await page.tap('#hand-link')
+    const link = await page.evaluate(() => navigator.clipboard.readText())
+    assert.match(link, /^https:\/\/studio\.test\/sansery\/index\.html#name=Mosaic&/)
+    assert.deepEqual(readDesign(link), await t.saved())
+    assert(!link.includes('kerning'), 'only changes are in the link')
+    await page.tap('#export')
+    const waiting = page.waitForEvent('download')
+    await page.tap('#submit')
+    assert.equal((await waiting).suggestedFilename(), 'Mosaic.zip')
+    assert.equal(requests.filter((r) => r.endsWith('.wasm')).length, 1)
+  },
+  { url: null, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+)

@@ -1,0 +1,72 @@
+{
+  "name": "sansery",
+  "version": "0.2.0",
+  "description": "Your agent draws a sans serif with you and exports real fonts. An MCP server and a local type editor.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "font",
+    "typeface",
+    "type-design",
+    "sans-serif"
+  ],
+  "homepage": "https://sansery.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/builtbymatti/sansery.git"
+  },
+  "bugs": "https://github.com/builtbymatti/sansery/issues",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "sansery": "agent/cli.js"
+  },
+  "files": [
+    "agent",
+    "dist/Sansery.html",
+    "engine/*.js",
+    "engine/masters.bin",
+    "engine/LICENSE",
+    "engine/OFL.txt",
+    "engine/woff2-license.txt",
+    "engine/brotli-license.txt",
+    "public/NOTICES.txt"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "dev:site": "vite --config vite.site.config.js",
+    "build": "node scripts/notices.mjs && tsc --noEmit && vite build && node scripts/standalone.mjs",
+    "build:site": "npm run build && vite build --config vite.site.config.js && node scripts/site.mjs",
+    "pictures": "npm run build:site && node scripts/pictures.mjs",
+    "deploy:site": "npm run build:site && cp -R .vercel www/ && vercel deploy www --prod",
+    "preview": "vite preview",
+    "preview:site": "node scripts/serve.mjs www",
+    "start": "node agent/cli.js",
+    "test": "node --test tests/*.test.mjs",
+    "test:ui": "node --test --test-concurrency=4 tests/ui/*.test.mjs",
+    "test:site": "node --test --test-concurrency=4 tests/site/*.test.mjs",
+    "test:stress": "node tests/stress.mjs",
+    "test:font": "uv run tests/check-font.py",
+    "test:speed": "node tests/speed.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@resvg/resvg-js": "^2.6.2",
+    "fflate": "^0.8.4",
+    "woff2-encode-wasm": "^0.1.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource-variable/host-grotesk": "^5.3.1",
+    "@types/node": "^26.6.12",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}
