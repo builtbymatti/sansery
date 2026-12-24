@@ -444,6 +444,21 @@ svg.slot {
   width: 30px;
   height: 30px;
 }
+/* On a phone: the editor, and below it the way to the computer. */
+.go {
+  display: grid;
+  grid-template-rows: 1fr auto;
+}
+/* The drawing starts a little inside its square. */
+.go .plain svg {
+  margin-left: -2px;
+}
+.go .plain {
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px var(--pad);
+  font-size: 16px;
+}
 /* What gets copied. Once it is, this says where it goes, and the two trade places like the labels do. */
 .what {
   grid-area: 1 / 1 / 2 / 3;
@@ -451,15 +466,16 @@ svg.slot {
   display: grid;
   overflow: clip;
   font-size: 16px;
+  font-weight: 400;
   line-height: 1.4;
 }
 .what b {
   grid-area: 1 / 1;
-  font-weight: 400;
+  font-weight: inherit;
   text-wrap: balance;
   transition: transform var(--move) var(--ease);
 }
-.what b:first-child {
+[data-copy] .what b:first-child {
   font: clamp(12.5px, 0.98vw, 15px) / 1.6 Code;
 }
 .what b:last-child,
@@ -500,6 +516,7 @@ svg.slot {
 }
 /* As large as the live headline and in the same place, so nothing jumps when it wakes up. */
 .stage h1 {
+  --room: (100svh - 414px);
   --free: 100% - 1.765em;
   position: absolute;
   inset: 0;
@@ -508,7 +525,7 @@ svg.slot {
   padding-left: calc(var(--pad) - 0.034em);
   font-size: min(
     (min(100vw - 2 * var(--edge), 1760px) - 2 * var(--pad)) * var(--fill) / 4.41,
-    (100svh - 414px) / 1.765,
+    var(--room) / 1.765,
     520px
   );
   line-height: 0.867;
@@ -1528,7 +1545,7 @@ pre {
   .take {
     min-height: 88px;
     align-items: center;
-    font-size: 21px;
+    font-size: min(21px, 5.9vw);
   }
   .copy.big {
     gap: 10px 16px;
@@ -1541,7 +1558,7 @@ pre {
     grid-area: 1 / 1;
     font-size: 15px;
   }
-  .what b:first-child {
+  [data-copy] .what b:first-child {
     font-size: 13px;
   }
   .rule b.far {
@@ -1556,7 +1573,7 @@ pre {
   }
   .paste .copy {
     grid-template-rows: 1fr auto;
-    font-size: 21px;
+    font-size: min(21px, 5.9vw);
   }
   .paste .copy > span {
     grid-area: 2 / 1;
@@ -1801,15 +1818,14 @@ pre {
     aspect-ratio: 390 / 720;
   }
 }
-.touch {
-  display: none;
+@media (hover: hover) {
+  .touch {
+    display: none !important;
+  }
 }
 @media (hover: none) {
-  .touch {
-    display: revert;
-  }
   .mouse {
-    display: none;
+    display: none !important;
   }
   .cell {
     touch-action: pan-y;
@@ -1818,6 +1834,19 @@ pre {
   }
   .cell input {
     pointer-events: none;
+  }
+}
+/* Two ways on take more room on a phone. A low screen scrolls a little, the letters keep their size. */
+@media (hover: none) and (max-width: 900px) {
+  .hero {
+    height: auto;
+    min-height: 100svh;
+  }
+  .stage {
+    min-height: 200px;
+  }
+  .stage h1 {
+    --room: max(100svh - 512px, 104px);
   }
 }
 @media (max-width: 379px) {
