@@ -400,10 +400,11 @@ function sharedRows(rows) {
   return groups.slice(1)
 }
 /** Pairs that need more room than the source gives them: colliding accents first, then all letters. */
-function roomTables(glyphs, { near, root, plain, room }) {
+function roomTables(glyphs, { near, root, dotted, plain, room }) {
   const list = glyphs.flatMap((g, id) => (g?.advance > 0 && near(id) ? [id] : [])),
     roots = list.filter((id) => root(id) === id),
-    accented = list.filter((id) => root(id) !== id)
+    accented = list.filter((id) => root(id) !== id),
+    dots = accented.filter(dotted)
   if (!roots.length) return []
   const at = new Map(roots.map((id, i) => [id, i])),
     place = new Map(list.map((id) => [id, at.get(root(id))])),
@@ -415,7 +416,7 @@ function roomTables(glyphs, { near, root, plain, room }) {
   for (const a of list) {
     const row = rows[place.get(a)],
       seconds = []
-    for (const b of root(a) === a ? accented : roots) {
+    for (const b of root(a) === a ? accented : dotted(a) ? [...roots, ...dots] : roots) {
       const add = row[place.get(b)],
         v = room(a, b, add / SCALE) * SCALE
       if (v > add + 0.5) seconds.push([b, value(v)])

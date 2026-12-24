@@ -131,6 +131,7 @@ export class Studio {
     })
     this.spaces = new Map()
     this.drawn = new Map()
+    this.shapes = new Map()
   }
   /** Blend weights and the measurements every operation scales with. */
   space(weight, width, optical, ital) {
@@ -186,9 +187,28 @@ export class Studio {
       (!old.glyph.base || this.draw(old.glyph.base.name, design) === old.glyph.base)
     )
       return old.glyph
-    const glyph = this.build(name, p, design)
+    let glyph = this.build(name, p, design)
+    // Once an end grows into the letter, e and 6 close and look like others. Then this letter gets less.
+    for (const [settings, by] of glyph.intact === false ? GENTLER : []) {
+      const less = settings.map((k) => [k, k === 'aperture' && p[k] > 0 ? p[k] : p[k] * by])
+      const next = this.build(name, { ...p, ...Object.fromEntries(less) }, design)
+      if (!next.intact) continue
+      glyph = next
+      break
+    }
     this.drawn.set(name, { key, glyph })
     return glyph
+  }
+  /** Strokes and counters of a letter as it was drawn. They are the same in every weight. */
+  whole(name) {
+    if (!this.shapes.has(name)) {
+      const { w } = this.space(500, 100, 50, 0)
+      let g = instance(this.m, this.m.ids.get(name), w)
+      if (g.kind === 2) g = instance(this.m, g.parts[0].id, w)
+      const raw = fromPoints(g.xs, g.ys, g.on, g.ends)
+      this.shapes.set(name, pieces(unite(raw) ?? raw))
+    }
+    return this.shapes.get(name)
   }
   /** `slim` takes room for slabs out of a letter with a fixed width. */
   build(name, p, design, slim = 0) {
@@ -297,8 +317,9 @@ export class Studio {
       ys[i] = y
       xs[i] = shear(mapX(xs[i]) + (ital ? (y - y0) * Math.tan(ital * 12 * RAD) : 0), y)
     }
-    if (p.squareness) square(g, p.squareness)
-    if (DOTS.test(name) && p.dots !== 100) scaleDots(g, p.dots / 100, T)
+    // Joins stay thick enough for everything that thins them later.
+    if (p.squareness) square(g, p.squareness, Math.min(12, H * 0.5) + Math.max(0, -2 * lighter(p, T)))
+    if (DOTS.test(name) && p.dots !== 100) scaleDots(g, p.dots / 100, T, s.xh)
     const moves = design.points?.[name]
     if (moves)
       for (const [i, [dx, dy]] of Object.entries(moves))
@@ -371,6 +392,8 @@ export class Studio {
     ctx.ink = shape
     let done = finishCorners(shape, ctx)
     done = tidy(unite(done) ?? done)
+    glyph.intact =
+      p.stencil || (kind === 'other' && !READ.test(name)) || pieces(done) === this.whole(name)
     if (p.mono && !slim && natural > 60 && (p.serif || p.flare > 0) && done.length) {
       // Slabs and flares have to fit into the fixed width, or they run into the next letter.
       const [l1, , r1] = bounds(done),
@@ -535,7 +558,7 @@ export class Studio {
   weigh(ink, p, { T, H, evenX, evenY, kind, slope, name, top }) {
     const mark = kind === 'other' && /comb|^uni03|^period|^colon|^semicolon|^ellipsis/.test(name)
     const c = mark ? 0 : (p.contrast / 100) * (p.contrast > 0 && SIGNS.test(name) ? 0.55 : 1)
-    const grade = p.grade * 0.32 * clamp(T / 90, 0.35, 1.2)
+    const grade = lighter(p, T)
     // Thin strokes stop at a printable hairline. Reverse contrast borrows from the counters.
     const a = (p.contrast ? p.stress : 0) * RAD,
       ux = -Math.sin(a),
@@ -589,6 +612,23 @@ export class Studio {
     return out
   }
 }
+/** Signs that people read like letters. */
+const READ = /^(ampersand|at|question|exclam|percent)(\.|$)/
+/** Strokes and counters, counted apart. Specks do not count. */
+const pieces = (contours) =>
+  contours.reduce((n, c) => {
+    const a = area(c)
+    return n + (a < -30 ? 1 : a > 30 ? 100 : 0)
+  }, 0)
+/** What to take back, and how much of it, until a letter is whole again. The first ones cost least. */
+const GENTLER = [
+  [['stemCut', 'terminal'], 0.5],
+  [['contrast', 'aperture', 'waist'], 0.5],
+  [['stemCut', 'terminal', 'contrast', 'aperture', 'waist', 'flare'], 0.4],
+  [['stemCut', 'terminal', 'contrast', 'aperture', 'waist', 'flare', 'traps', 'inner', 'corner'], 0],
+]
+/** How far Grade moves every edge. */
+const lighter = (p, T) => p.grade * 0.32 * clamp(T / 90, 0.35, 1.2)
 /** Copies contours to where a component puts them. */
 function place(contours, { matrix: [a, b, c, d], x, y }) {
   const f = (px, py) => [a * px + c * py + x, b * px + d * py + y]
@@ -669,10 +709,15 @@ function liftBar(g, dy, cap) {
     }
   }
 }
-/** Push the handles of quarter curves towards the corner of their tangents. */
-function square(g, amount) {
+/**
+ * Push the handles of quarter curves towards the corner of their tangents. Counters stop at a
+ * distance from the edge behind them, or the arch of n would come off its stem.
+ */
+function square(g, amount, keep) {
   const { xs, ys, on, ends } = g,
     k = amount > 0 ? amount * 0.0036 : amount * 0.0044
+  const counters = [],
+    rim = []
   let start = 0
   for (const end of ends) {
     const n = end - start + 1,
@@ -686,6 +731,7 @@ function square(g, amount) {
       let count = 0
       while (!on[base + ((a + count + 1) % n)]) count++
       i += count + 1
+      rim.push(old[a])
       if (!count) continue
       const b = (a + count + 1) % n
       const A = old[a],
@@ -705,46 +751,100 @@ function square(g, amount) {
         v = ((B[0] - A[0]) * ay - (B[1] - A[1]) * ax) / det
       if (!(u > 0 && v > 0)) continue
       const P = [A[0] + ax * u, A[1] + ay * u]
-      for (let j = 1; j <= count; j++) {
-        const t = (j - 0.5) / count,
-          f = 3 * t * (1 - t) * k * (count === 1 ? 0 : 1),
-          at0 = j === count && count > 1 ? 0 : 1 - t,
-          at1 = j === 1 && count > 1 ? 0 : t
-        const q = base + ((a + j) % n)
-        xs[q] += f * (at0 * (P[0] - A[0]) + at1 * (P[0] - B[0]))
-        ys[q] += f * (at0 * (P[1] - A[1]) + at1 * (P[1] - B[1]))
+      const push = (k) => {
+        const curve = [A]
+        for (let j = 1; j <= count; j++) {
+          const t = (j - 0.5) / count,
+            f = 3 * t * (1 - t) * k * (count === 1 ? 0 : 1),
+            at0 = j === count && count > 1 ? 0 : 1 - t,
+            at1 = j === 1 && count > 1 ? 0 : t
+          const q = (a + j) % n
+          xs[base + q] = old[q][0] + f * (at0 * (P[0] - A[0]) + at1 * (P[0] - B[0]))
+          ys[base + q] = old[q][1] + f * (at0 * (P[1] - A[1]) + at1 * (P[1] - B[1]))
+          curve.push([xs[base + q], ys[base + q]])
+        }
+        return along([...curve, B])
       }
+      const points = push(k)
+      // Ink lies to the right. A corner on that side means that the curve moves into the ink.
+      const into = (B[0] - A[0]) * (P[1] - A[1]) - (B[1] - A[1]) * (P[0] - A[0]) < 0
+      if (into && k > 0 && count > 1) counters.push({ push, points, corner: P })
+      else rim.push(...points)
     }
   }
+  for (const { push, points, corner } of counters) {
+    const thin = (curve) =>
+      curve.some(([x, y]) =>
+        rim.some(
+          ([px, py]) =>
+            Math.hypot(px - x, py - y) < keep &&
+            (px - x) * (corner[0] - x) + (py - y) * (corner[1] - y) > 0,
+        ),
+      )
+    if (!thin(points)) continue
+    let low = 0,
+      high = k
+    for (let step = 0; step < 6; step++) {
+      const middle = (low + high) / 2
+      if (thin(push(middle))) high = middle
+      else low = middle
+    }
+    push(low)
+  }
 }
-function scaleDots(g, k, T) {
-  let start = 0
+/** Points on a curve between two corners, given by all of its handles. */
+function along(handles) {
+  const out = []
+  for (let i = 1; i < handles.length - 1; i++) {
+    const [a, c, b] = [handles[i - 1], handles[i], handles[i + 1]]
+    const from = i === 1 ? a : [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2],
+      to = i === handles.length - 2 ? b : [(c[0] + b[0]) / 2, (c[1] + b[1]) / 2]
+    for (const t of [0.2, 0.4, 0.6, 0.8]) {
+      const u = 1 - t
+      out.push([0, 1].map((k) => u * u * from[k] + 2 * u * t * c[k] + t * t * to[k]))
+    }
+  }
+  return out
+}
+function scaleDots(g, k, T, xh) {
   // Two dots side by side move apart as they grow.
   const all = extent({ count: g.count, xs: g.xs, ys: g.ys }),
     axis = (all[0] + all[2]) / 2,
     pair = k > 1 && g.ends.length === 2 && all[2] - all[0] > 1.7 * (all[3] - all[1])
-  for (const end of g.ends) {
-    let a = Infinity,
-      b = Infinity,
-      c = -Infinity,
-      d = -Infinity
-    for (let i = start; i <= end; i++) {
-      a = Math.min(a, g.xs[i])
-      c = Math.max(c, g.xs[i])
-      b = Math.min(b, g.ys[i])
-      d = Math.max(d, g.ys[i])
+  const boxes = g.ends.map((end, i) => {
+    const from = i ? g.ends[i - 1] + 1 : 0
+    return extent({
+      count: end + 1 - from,
+      xs: g.xs.slice(from, end + 1),
+      ys: g.ys.slice(from, end + 1),
+    })
+  })
+  g.ends.forEach((end, i) => {
+    const [a, b, c, d] = boxes[i]
+    if (Math.max(c - a, d - b) >= T * 2 + 30 || Math.max(c - a, d - b) >= 1.7 * Math.min(c - a, d - b))
+      return
+    const low = Math.abs(b) < 25,
+      cx = (a + c) / 2,
+      cy = low ? b : (b + d) / 2,
+      away = pair ? Math.sign(cx - axis) * (c - a) * (k - 1) * 0.35 : 0
+    // At least half of the white between a dot and its stem stays.
+    const others = boxes.filter((_, j) => j !== i)
+    let up = 0,
+      size = k
+    if (low) {
+      const free = Math.min(...others.map((box) => box[1] - d).filter((gap) => gap > 0))
+      size = Math.min(k, Math.max(1, 1 + free / 2 / (d - b)))
+    } else {
+      const free = Math.min(
+        ...[xh, ...others.map((box) => box[3])].map((y) => b - y).filter((gap) => gap > 0),
+      )
+      up = Math.max(0, (cy - b) * (k - 1) - free / 2)
     }
-    if (Math.max(c - a, d - b) < T * 2 + 30 && Math.max(c - a, d - b) < 1.7 * Math.min(c - a, d - b)) {
-      const cx = (a + c) / 2,
-        cy = Math.abs(b) < 25 ? b : (b + d) / 2,
-        away = pair ? Math.sign(cx - axis) * (c - a) * (k - 1) * 0.35 : 0
-      for (let i = start; i <= end; i++) {
-        g.xs[i] = cx + away + (g.xs[i] - cx) * k
-        g.ys[i] = cy + (g.ys[i] - cy) * k
-      }
+    for (let j = i ? g.ends[i - 1] + 1 : 0; j <= end; j++) {
+      g.xs[j] = cx + away + (g.xs[j] - cx) * size
+      g.ys[j] = cy + up + (g.ys[j] - cy) * size
     }
-    start = end + 1
-  }
+  })
 }
 
 /** Group segments between hard corners. A round contour has no corners. */

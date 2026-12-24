@@ -137,7 +137,7 @@ const SKIP = /\.(tf|numr|dnom)|^fraction$/
  */
 export function spacer(studio, d, kern) {
   const { m } = studio
-  if (d.mono === 100) return { near: () => false, room: () => 0 }
+  if (d.mono === 100) return { near: () => false, dotted: () => false, room: () => 0 }
   const ital = Math.max(0, Math.min(12, d.slant)) / 12,
     lean = Math.tan(((d.slant - ital * 12) * Math.PI) / 180),
     { w } = studio.space(d.weight, d.width, d.optical, ital)
@@ -191,16 +191,19 @@ export function spacer(studio, d, kern) {
     const room = Math.max(least, Math.min(PLENTY, meet(was(a), was(b)) + k))
     return Math.max(0, room - gap - TRIFLE) * share
   }
+  /** The dots of i and j are accents as well, and they meet each other all the time. */
+  const dotted = (id) => /^[ij](\.|$)/.test(m.glyphs[id]) && root(id) !== id
   const room = (a, b, add = plain(root(a), root(b))) => {
-    if ((root(a) === a) === (root(b) === b)) return add
+    const dots = dotted(a) && dotted(b)
+    if ((root(a) === a) === (root(b) === b) && !dots) return add
     const left = seen(a),
       right = seen(b)
     if (!left || !right || left.tight + right.least >= least + 200) return add
     const k = kern(a, b),
       gap = meet(left, right) + k + add
     if (gap >= least) return add
-    const goal = Math.min(least, meet(was(a), was(b)) + k)
+    const goal = dots ? least : Math.min(least, meet(was(a), was(b)) + k)
     return add + Math.max(0, goal - gap - TRIFLE) * share
   }
-  return { near: (id) => !!seen(id), root, plain, room }
+  return { near: (id) => !!seen(id), root, dotted, plain, room }
 }

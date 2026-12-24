@@ -466,14 +466,24 @@ const inked = (contours) => contours.reduce((n, c) => n - area(c), 0)
  */
 export function unite(contours) {
   const ink = inked(contours)
-  for (const e of [0, 11e-5, -23e-5, 47e-5]) {
-    const lean = (x, y) => [x + y * e, y - x * e * 0.7]
+  for (const [e, apart] of [
+    [0, 0],
+    [11e-5, 0],
+    [-23e-5, 0],
+    [47e-5, 0],
+    // Bars that share an edge, as in fi, stay on one line however they lean.
+    [0, 0.013],
+    [0, -0.031],
+    [0, 0.07],
+  ]) {
+    const nudge = (x, y, i) => [x + y * e + i * apart, y - x * e * 0.7 + i * apart * 1.7]
     const out = union(
-      e
-        ? contours.map((c) =>
+      e || apart
+        ? contours.map((c, k) =>
             c.map((s) => {
               const next = { ...s }
-              for (const i of [0, 1, 2]) [next['x' + i], next['y' + i]] = lean(s['x' + i], s['y' + i])
+              for (const i of [0, 1, 2])
+                [next['x' + i], next['y' + i]] = nudge(s['x' + i], s['y' + i], k)
               return next
             }),
           )
@@ -634,6 +644,33 @@ function pullBack(before, after) {
       if (!hits.length) return
       ;[tx, ty] = at(after[left], hits.sort((a, b) => a[0] - b[0])[0][1])
     }
+    // The corner followed the tangent past the bend of a short curve. The curve itself knows better.
+    const onCurve = (k, other, start) => {
+      if (after[other].q || !before[k].q) return
+      const from = before[k],
+        [mx, my] = start
+          ? [after[k].x2 - from.x2, after[k].y2 - from.y2]
+          : [after[k].x0 - from.x0, after[k].y0 - from.y0]
+      const slid = quad(
+        from.x0 + mx,
+        from.y0 + my,
+        from.x1 + mx,
+        from.y1 + my,
+        from.x2 + mx,
+        from.y2 + my,
+      )
+      const [dx, dy] = heading(before[other], 0)
+      const side = line(tx - dx * 60, ty - dy * 60, tx + dx * 60, ty + dy * 60)
+      const [hit] = intersect(slid, side)
+      if (!hit) return
+      const part = split(slid, hit[0])[start ? 1 : 0]
+      ;[tx, ty] = start ? [part.x0, part.y0] : [part.x2, part.y2]
+      after[k] = part
+      after[other] = start
+        ? line(after[other].x0, after[other].y0, tx, ty)
+        : line(tx, ty, after[other].x2, after[other].y2)
+      return true
+    }
     for (let k = h, guard = 0; after[k].q && guard < 4; guard++) {
       const s = after[k],
         [dx, dy] = heading(before[k], 1)
@@ -646,7 +683,7 @@ function pullBack(before, after) {
         k = p
         continue
       }
-      if ((tx - s.x1) * dx + (ty - s.y1) * dy < 0.2)
+      if ((tx - s.x1) * dx + (ty - s.y1) * dy < 0.2 && !(k === h && onCurve(k, i, false)))
         after[k] = quad(s.x0, s.y0, (s.x0 + tx) / 2, (s.y0 + ty) / 2, tx, ty)
       break
     }
@@ -662,7 +699,7 @@ function pullBack(before, after) {
         k = p
         continue
       }
-      if ((s.x1 - tx) * dx + (s.y1 - ty) * dy < 0.2)
+      if ((s.x1 - tx) * dx + (s.y1 - ty) * dy < 0.2 && !(k === i && onCurve(k, h, true)))
         after[k] = quad(tx, ty, (s.x2 + tx) / 2, (s.y2 + ty) / 2, s.x2, s.y2)
       break
     }

@@ -106,24 +106,26 @@ function depth({ cells, w, h }, value) {
 /** Numbers the connected areas for which `inside` holds. Area 1 contains the first cell, if any. */
 function areas({ w, h }, inside) {
   const label = new Uint16Array(w * h),
-    sizes = [0],
-    stack = []
-  for (let start = 0; start < label.length; start++) {
-    if (label[start] || !inside(start)) continue
-    const id = sizes.push(0) - 1
-    label[start] = id
-    stack.push(start)
-    while (stack.length) {
-      const i = stack.pop(),
-        x = i % w
-      sizes[id]++
-      for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
-        if (j >= 0 && j < label.length && !label[j] && inside(j)) {
-          label[j] = id
-          stack.push(j)
-        }
+    parent = [0],
+    root = (n) => {
+      while (parent[n] !== n) n = parent[n]
+      return n
     }
+  for (let i = 0; i < label.length; i++) {
+    if (!inside(i)) continue
+    const left = i % w ? label[i - 1] : 0,
+      above = i >= w ? label[i - w] : 0
+    if (left && above && left !== above) {
+      const [a, b] = [root(left), root(above)]
+      parent[Math.max(a, b)] = Math.min(a, b)
+    }
+    label[i] = left || above || parent.push(parent.length) - 1
   }
+  // Areas that met on the way down become one.
+  const ids = [0],
+    sizes = [0]
+  for (let n = 1; n < parent.length; n++) ids[n] = parent[n] === n ? sizes.push(0) - 1 : ids[root(n)]
+  for (let i = 0; i < label.length; i++) if (label[i]) sizes[(label[i] = ids[label[i]])]++
   return { label, sizes }
 }
 
@@ -309,6 +311,7 @@ const rules = {
           if (needles(contours) > needles(r.calm.draw(name, { ...d, points }).contours))
             found.push('fold')
         }
+        if (studio.draw(name, d).intact === false) found.push('closed')
         for (const f of found) kinds.add(f)
         if (found.length) bad.push(ch)
       }
@@ -317,7 +320,9 @@ const rules = {
         {
           problem: kinds.has('fold')
             ? 'The outline folds over itself and leaves spikes or holes.'
-            : 'The letter lost its shape.',
+            : kinds.has('closed')
+              ? 'Strokes run into each other, so the letter closes up or falls apart.'
+              : 'The letter lost its shape.',
           letters: bad,
           level: 'serious',
           score: bad.length,
@@ -476,7 +481,8 @@ const rules = {
   },
   closed: {
     find(r, { quick }) {
-      const width = r.use === 'headline' ? 12 : r.px * 0.42,
+      // Nobody misses a random design, so the quick look wants a little more white.
+      const width = r.use === 'headline' ? (quick ? 20 : 12) : r.px * 0.42,
         letters = (quick ? [...'aegs8B'] : OPEN).filter((ch) => r.closes(ch, width))
       if (!letters.length) return []
       return [

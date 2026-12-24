@@ -1,5 +1,6 @@
 // Random designs against every drawn glyph. node tests/stress.mjs [designs] [seed]
-// Splits itself over worker threads. Reports folds, lost shapes and spikes.
+// Splits itself over worker threads. Reports folds, lost shapes, spikes and letters
+// that closed up or fell apart.
 import { Worker, isMainThread, workerData, parentPort } from 'node:worker_threads'
 import { readFileSync } from 'node:fs'
 import { openMasters } from '../engine/masters.js'
@@ -56,9 +57,11 @@ if (isMainThread) {
     )
     for (const f of list.slice(0, 2)) console.log('   ', f.name, JSON.stringify(f.patch))
   }
-  const share = Object.values(tally).flat().length / drawn
-  console.log('faulty share', (share * 100).toFixed(3) + '%')
-  process.exitCode = share > 0.002 ? 1 : 0
+  const closed = (tally.closed?.length ?? 0) / drawn,
+    share = Object.values(tally).flat().length / drawn - closed
+  console.log('faulty share', (share * 100).toFixed(3) + '%, closed', (closed * 100).toFixed(3) + '%')
+  // Clamped together, extreme settings may close a letter now and then. A broken outline is worse.
+  process.exitCode = share > 0.0005 || closed > 0.003 ? 1 : 0
 } else {
   let state = workerData.seed * 7919 + 17
   const random = () => (state = (state * 48271) % 2147483647) / 2147483647
@@ -103,7 +106,10 @@ if (isMainThread) {
     for (const g of glyphs) {
       if (g.error) found.push({ fault: 'crash ' + g.error.message, name: g.name, patch })
       else
-        for (const fault of faults(g.contours, reference(g.name, d), d.serif))
+        for (const fault of [
+          ...faults(g.contours, reference(g.name, d), d.serif),
+          ...(g.intact === false ? ['closed'] : []),
+        ])
           found.push({ fault, name: g.name, patch })
     }
   }

@@ -170,6 +170,65 @@ test('stencil cuts divide a letter once and leave small parts whole', () => {
   assert.equal(solids('eight', { stencil: 40 }), 2)
   assert.equal(solids('l', { stencil: 40 }), 1)
 })
+test('large dots hit neither their stem nor the next dot', () => {
+  for (const weight of [300, 535, 800, 900])
+    for (const width of [75, 100, 125]) {
+      const design = { ...plain, weight, width, dots: 150 }
+      for (const name of ['i', 'j', 'exclam', 'question', 'colon'])
+        assert.equal(pieces(name, design), '2 0', `${name} ${weight} ${width}`)
+      const [gap, pair] = tightest(design, ['ii', 'ij', 'ji'])
+      assert(gap > 4, `${pair} ${gap} ${weight} ${width}`)
+    }
+})
+/** How many strokes and counters a letter has. */
+const pieces = (name, patch) => {
+  const areas = flat(name, patch).map(area)
+  return [areas.filter((a) => a < -30).length, areas.filter((a) => a > 30).length].join(' ')
+}
+test('square letters keep their arches on the stem, in every weight and grade', () => {
+  for (const weight of [200, 400, 535, 700])
+    for (const grade of [-40, -20, 0])
+      for (const squareness of [60, 100])
+        for (const name of 'nhmubdpqa')
+          assert.equal(
+            pieces(name, { weight, grade, squareness }),
+            /[nhmu]/.test(name) ? '1 0' : '1 1',
+            `${name} ${weight} ${grade} ${squareness}`,
+          )
+})
+test('letters with an opening never close, however their ends are cut', () => {
+  for (const patch of [
+    { weight: 880, width: 125, optical: 40, xHeight: 26, waist: -98, contrast: 64, roundness: 100 },
+    { weight: 836, width: 118, slant: 15, optical: 8, waist: 40, aperture: -74, terminal: 46 },
+    { grade: 36, waist: 32, contrast: -74, stemCut: 17, roundness: 98, corner: 87, serif: 47 },
+    { width: 94, slant: 8, xHeight: -78, contrast: -92, terminal: 72, flare: -53 },
+  ])
+    for (const name of ['e', 'g', 's', 'six', 'nine'])
+      assert.equal(pieces(name, patch), name === 's' ? '1 0' : '1 1', name + JSON.stringify(patch))
+})
+test('the round leg of R has no sharp corner, with any contrast', () => {
+  for (const contrast of [-60, 0, 20, 40, 60, 80])
+    for (const weight of [400, 700, 880]) {
+      const patch = { weight, contrast, roundness: 100, corner: 80, inner: 46 },
+        [, , right] = box('R', patch)
+      const floor = flat('R', patch)
+        .flat()
+        .filter((s) => s.y0 < 1)
+        .map((s) => s.x0)
+      assert(right - Math.max(...floor) > 12, `${weight} ${contrast}`)
+    }
+})
+test('ligatures are one outline without overlaps', () => {
+  for (const patch of [
+    { weight: 410, width: 112, optical: 77, terminal: 39 },
+    { weight: 739, width: 84, optical: 28, contrast: 80 },
+    { weight: 389, width: 107, corner: 99 },
+    { weight: 218, width: 83, optical: 70, squareness: 58 },
+    { weight: 600, width: 90, contrast: -63 },
+  ])
+    for (const [name, parts] of Object.entries({ fi: '2 0', fl: '1 0' }))
+      assert.equal(pieces(name, patch), parts, name + JSON.stringify(patch))
+})
 test('two dots stay two dots', () => {
   for (const name of ['uni0308', 'colon'])
     assert.equal(flat(name, { dots: 160, weight: 900 }).length, 2, name)
