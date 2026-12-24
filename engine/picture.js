@@ -41,11 +41,20 @@ const sum = (list) => list.reduce((a, b) => a + b, 0)
 /** What this typeface can draw of a text. */
 export function drawable(studio, design, text) {
   const map = charmap(studio.m, design.features)
-  return Array.from(text)
+  return Array.from(text.normalize('NFC'))
     .filter((ch) => map.has(ch.codePointAt(0)))
     .join('')
     .trim()
     .replace(/\s+/g, ' ')
+}
+/** Says which letters of a text it has no drawing for, or nothing if it has them all. */
+export function lacking(studio, design, text) {
+  const map = charmap(studio.m, design.features)
+  const list = Array.from(new Set(text.normalize('NFC'))).filter(
+    (ch) => ch.trim() && !map.has(ch.codePointAt(0)),
+  )
+  if (list.length)
+    return `There is no ${list.slice(0, 8).join(' ')} in this typeface. It has Latin letters with accents, numbers, punctuation and arrows.`
 }
 /**
  * Returns an SVG with nothing but shapes in it. `before` is the other design for `compare`, `width`

@@ -9,6 +9,7 @@ import { reveal, setValue } from './dock'
 import { closeMenus, dialog, modal } from './modal'
 import { copyMessage, onThisComputer } from './handoff'
 import { pictureDialog } from './picture'
+import { drawable, lacking } from '../engine/picture.js'
 import {
   alternates,
   groups,
@@ -261,7 +262,10 @@ export function exportDialog() {
     const format = input('input[name="format"]:checked').value
     const styles = all<HTMLInputElement>('.styles input:checked').map((n) => +n.value)
     if (format === 'family' && !styles.length) throw Error('Choose at least one weight.')
-    const options = { styles, italics: input('#italics').checked, text: input('#vector-text').value }
+    const text = input('#vector-text').value.normalize('NFC')
+    const reason = format === 'svg' && lacking(sketch, next, text)
+    if (reason) throw Error(reason)
+    const options = { styles, italics: input('#italics').checked, text }
     return { next, format, options }
   }
   on('#hand-over', () => {
@@ -278,11 +282,8 @@ export function exportDialog() {
     const format = input('input[name="format"]:checked').value
     $('#styles').hidden = format !== 'family'
     $('#vector').hidden = format !== 'svg'
-    const text = (format === 'svg' ? input('#vector-text').value : input('#family').value).trim()
-    $('.export-word path').setAttribute(
-      'd',
-      Array.from(text).some((c) => glyphName(d, c)) ? word(d, text, 540, 110) : '',
-    )
+    const text = drawable(sketch, d, input(format === 'svg' ? '#vector-text' : '#family').value)
+    $('.export-word path').setAttribute('d', text && word(d, text, 540, 110))
     $('.export-word path').setAttribute('transform', 'translate(10 0)')
   }
   for (const n of all<HTMLInputElement>('.formats input')) n.onchange = show

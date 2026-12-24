@@ -9,7 +9,7 @@ import { settingsFor, stem } from '../engine/outline.js'
 import { brief, newer, readDesign } from '../engine/link.js'
 import { layouts, shapes } from '../engine/picture.js'
 import { keep, link, local, version } from './editor.js'
-import { formats, poster, save, toPng } from './files.js'
+import { cut, formats, poster, save, toPng, words } from './files.js'
 import { guide, topics } from './guide.js'
 import {
   alternates,
@@ -81,12 +81,13 @@ const given = z
   .string()
   .describe('The link of the design, from these tools or from the person. A design as JSON works too.')
 const text = (value) => ({ type: 'text', text: JSON.stringify(value) })
-function tool(name, description, inputSchema, run, readOnlyHint = true) {
+/** Strict, so a wrong argument is an answer the agent can act on, not a design without its settings. */
+function tool(name, description, shape, run, readOnlyHint = true) {
   server.registerTool(
     name,
     {
       description,
-      inputSchema,
+      inputSchema: z.strictObject(shape),
       annotations: { readOnlyHint, destructiveHint: false, openWorldHint: false },
     },
     async (args) => {
@@ -212,12 +213,13 @@ tool(
   async ({ design, sample = 'Signal', light }) => {
     const d = readDesign(design),
       studio = await engine()
-    const row = (words, y, most) => {
-      const { width } = linePath(studio, d, words)
+    const own = await words(d, sample)
+    const row = (line, y, most) => {
+      const { width } = linePath(studio, d, line)
       const k = Math.min(most, 1100 / Math.max(1, width))
-      return `<path d="${linePath(studio, d, words, 600 - (width * k) / 2, y, k).d}"/>`
+      return `<path d="${linePath(studio, d, line, 600 - (width * k) / 2, y, k).d}"/>`
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640"><rect width="100%" height="100%" fill="${light ? '#fff' : '#101010'}"/><g fill="${light ? '#101010' : '#fff'}">${row(sample, 236, 0.21)}${row('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 356, 0.05)}${row('abcdefghijklmnopqrstuvwxyz', 424, 0.05)}${row('0123456789 &?!@ “Hand” minimum', 492, 0.05)}${row(small, 560, 0.022)}${row(small, 600, 0.015)}</g></svg>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640"><rect width="100%" height="100%" fill="${light ? '#fff' : '#101010'}"/><g fill="${light ? '#101010' : '#fff'}">${row(own, 236, 0.21)}${row('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 356, 0.05)}${row('abcdefghijklmnopqrstuvwxyz', 424, 0.05)}${row('0123456789 &?!@ “Hand” minimum', 492, 0.05)}${row(small, 560, 0.022)}${row(small, 600, 0.015)}</g></svg>`
     return [
       png(svg),
       text({
@@ -344,9 +346,9 @@ tool(
   'Build the font files on this computer, in a new folder inside ~/Sansery or the folder in SANSERY_OUT. Returns the folder and its files. kit is one cut with TTF, WOFF2, CSS and specimen. family makes several weights from the same design, with italics if wanted. svg draws `text` as vector outlines. picture is a poster of the typeface to post or send, with `text` large. Look at it before you hand it over.',
   {
     design: given,
-    format: z.enum(formats).default('kit'),
+    format: z.enum(formats).optional().describe('kit, or family if there are styles or italics.'),
     styles: z
-      .array(z.enum(Object.keys(weights)))
+      .array(z.preprocess(String, z.enum(Object.keys(weights))))
       .optional()
       .describe('Weights for a family, such as ["400","700"]'),
     italics: z.boolean().optional(),
@@ -367,12 +369,12 @@ tool(
       })
       .optional(),
   },
-  async ({ design, format, styles, italics, text: words, picture: { before, ...look } = {} }) => {
+  async ({ design, format, styles, italics, text: line, picture: { before, ...look } = {} }) => {
     const d = readDesign(design)
     const options = {
       italics,
-      text: words,
-      ...(styles?.length ? { styles: styles.map(Number) } : {}),
+      text: line,
+      ...(styles?.length && { styles: styles.map(cut) }),
       ...(format === 'picture' && { ...look, before: before && readDesign(before) }),
     }
     const done = text({ ...(await save(d, format, options)), link: await link(d) })

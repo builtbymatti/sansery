@@ -13,6 +13,8 @@ Never ask about controls or numbers. People say "too stiff" or "more like us", a
 
 Without any brief, look at the project: its name, its copy, its colors, the fonts it uses now. Draw for that, and use its real words in every proof.
 
+Sansery draws Latin letters with their accents. If the project also needs Cyrillic, Greek or another script, say so before you start.
+
 ## One idea
 
 A typeface people remember does one thing its own way and is plain everywhere else. Say the idea in one sentence before you set a single value: "The tops of b, d and t are cut at an angle." Everything that doesn't serve that sentence stays normal.

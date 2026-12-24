@@ -32,7 +32,7 @@ Settings, as environment variables
 `
 async function build(source, options) {
   const { newer, readDesign } = await import('../engine/link.js')
-  const { save } = await import('./files.js')
+  const { cut, save } = await import('./files.js')
   const { readFile } = await import('node:fs/promises')
   if (!source) throw Error('Add the link, in quotes: npx sansery-mcp build "<link>"')
   const from = source.endsWith('.json') ? await readFile(source, 'utf8') : source
@@ -47,11 +47,11 @@ async function build(source, options) {
   const design = read(from)
   const { folder, files } = await save(
     design,
-    options.format ?? (options.weights || options.italics ? 'family' : 'kit'),
+    options.format,
     {
       italics: options.italics,
       text: options.text,
-      ...(options.weights ? { styles: options.weights.split(',').map(Number) } : {}),
+      ...(options.weights && { styles: options.weights.split(',').map(cut) }),
       layout: options.layout,
       shape: options.square ? 'square' : 'wide',
       light: options.light,

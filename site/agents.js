@@ -91,7 +91,7 @@ For any other agent, add this to its MCP settings. The Grok Build desktop app re
 
 ## Check it
 
-Most agents load a new MCP server only when they start. If you can't see these tools yet, ask the user to restart you.
+Most agents load a new MCP server only when they start. If you can't see these tools yet, ask the user to restart you. If they are still missing after that on Windows, an older version of your program can't start \`npx\` there. Add it again with \`cmd /c npx\` instead of \`npx\`.
 
 ${tools.map(([name, does]) => `- \`${name}\` ${does}`).join('\n')}
 

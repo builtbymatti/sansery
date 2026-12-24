@@ -144,6 +144,30 @@ test('an agent designs, looks, corrects and exports', () =>
   }))
 
 const local = { SANSERY_EDITOR: 'local' }
+test('a wrong call gets an answer instead of the start design', () =>
+  agent(async ({ ask, call }) => {
+    const refused = async (name, args, reason) => {
+      const { isError, content } = await ask(name, args)
+      assert(isError, `${name} ${JSON.stringify(args)}`)
+      assert.match(content[0].text, reason)
+    }
+    await refused('design_typeface', { settings: { weight: 700 } }, /settings/)
+    await refused('design_typeface', { name: 'Canal', weight: 700 }, /name.*weight/)
+    await refused('design_typeface', { changes: { wieght: 700 } }, /wieght/)
+    const design = 'name=Canal'
+    await refused('proof_typeface', { design, text: 'Canal' }, /text/)
+    // Letters it doesn't have are named. They would be drawn as placeholders.
+    await refused('proof_typeface', { design, sample: 'Привет, Zürich' }, /no П р и в е т in/)
+    await refused('export_typeface', { design, format: 'svg', text: 'Ωmega 👋' }, /no Ω 👋 in/)
+    await refused('export_typeface', { design, format: 'ttf', styles: ['400'] }, /family/)
+    // Accents that come as characters of their own are the same letters.
+    await call('proof_typeface', { design, sample: 'Zu\u0308rich' })
+    const { files } = await call('export_typeface', { design, styles: [400, '700'] })
+    assert.deepEqual(files.filter((f) => f.endsWith('.ttf')).sort(), [
+      'ttf/Canal-Bold.ttf',
+      'ttf/Canal-Regular.ttf',
+    ])
+  }))
 test('links to this computer open for as long as an agent is there', async () => {
   let link
   await agent(async (first) => {
@@ -236,7 +260,16 @@ test('one command builds a font from a link', async () => {
     await refused(/Unknown option/, 'build', link, '--wieghts', '400')
     await refused(/formats are kit, family/, 'build', link, '--format', 'docx')
     await refused(/Layouts are word/, 'build', link, '--format', 'picture', '--layout', 'grid')
-    await refused(/./, 'build', link, '--weights', '123')
+    await refused(/no weight "123".*400 Regular/, 'build', link, '--weights', '123')
+    await refused(/come as a family/, 'build', link, '--weights', '400', '--format', 'ttf')
+    // Weights by name, and a home folder that no shell has filled in.
+    await promisify(execFile)(process.execPath, [cli, 'build', link, '--weights', 'bold, 900'], {
+      env: { ...process.env, HOME: out, USERPROFILE: out, SANSERY_OUT: '~/Fonts' },
+    })
+    assert.deepEqual((await readdir(join(out, 'Fonts', 'CanalSans', 'ttf'))).sort(), [
+      'CanalSans-Black.ttf',
+      'CanalSans-Bold.ttf',
+    ])
   } finally {
     await rm(out, { recursive: true, force: true })
   }
