@@ -62,7 +62,7 @@ export const tools = [
   ['proof_typeface', 'draws a picture of it with your words'],
   ['explore_typeface', 'shows up to nine relatives of a design'],
   ['inspect_letter', 'shows one letter with its points'],
-  ['export_typeface', 'writes the font files'],
+  ['export_typeface', 'writes the font files, or a picture to post'],
 ]
 
 /** The file behind the link. It installs and then leaves the person alone. */

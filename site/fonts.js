@@ -1,4 +1,6 @@
 /** The typefaces of the front page. All of them are Sansery designs. */
+import { nameFace } from '../engine/picture.js'
+
 export const headline = {
   weight: 700,
   width: 94,
@@ -24,7 +26,7 @@ const text = {
 export const pageFonts = {
   Headline: headline,
   Text: text,
-  Medium: { ...text, weight: 580, optical: 20, spacing: -2 },
+  Medium: nameFace,
   Mono: {
     weight: 420,
     optical: 8,

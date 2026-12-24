@@ -8,6 +8,7 @@ import { addPreset, applyLook, everyPreset, setFeature, word } from './rails'
 import { reveal, setValue } from './dock'
 import { closeMenus, dialog, modal } from './modal'
 import { copyMessage, onThisComputer } from './handoff'
+import { pictureDialog } from './picture'
 import {
   alternates,
   groups,
@@ -183,6 +184,7 @@ export function shortcuts() {
         ['Kern at the cursor', mac ? '⌥← ⌥→' : 'Alt ← →'],
         ['Height lines', 'G'],
         ['Outlines', 'O'],
+        ['Save as picture', 'P'],
         ['Full screen', 'F'],
       ],
     ],
@@ -241,6 +243,7 @@ export function exportDialog() {
       '',
     )}</div><label class="line"><span>Add italics</span><input type="checkbox" class="tick" id="italics"/></label></fieldset>
   <div id="vector" hidden><label class="over" for="vector-text">Text</label><input class="field" id="vector-text" maxlength="125" value="${escape(doc.sample)}" autocomplete="off" spellcheck="false"/></div>
+  <p class="note">Only want to show it? <button id="to-picture">Save a picture</button></p>
   <p class="note">Free to use and share under the SIL Open Font License. <button id="ofl">Save license</button></p>`,
     'Download',
     async () => {
@@ -287,6 +290,7 @@ export function exportDialog() {
     n.onchange = () => (n.checked ? chosenWeights.add(+n.value) : chosenWeights.delete(+n.value))
   input('#family').oninput = input('#vector-text').oninput = show
   on('#ofl', saveLicense)
+  on('#to-picture', pictureDialog)
   show()
 }
 

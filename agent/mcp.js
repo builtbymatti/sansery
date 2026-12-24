@@ -2,14 +2,14 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { Resvg } from '@resvg/resvg-js'
 import { engine } from '../engine/node.js'
 import { charmap } from '../engine/font.js'
 import { linePath, pathData } from '../engine/text.js'
 import { settingsFor, stem } from '../engine/outline.js'
 import { brief, newer, readDesign } from '../engine/link.js'
+import { layouts, shapes } from '../engine/picture.js'
 import { keep, link, local, version } from './editor.js'
-import { save } from './files.js'
+import { formats, poster, save, toPng } from './files.js'
 import {
   alternates,
   bearings,
@@ -97,11 +97,8 @@ function tool(name, description, inputSchema, run, readOnlyHint = true) {
     },
   )
 }
-const png = (svg) => ({
-  type: 'image',
-  mimeType: 'image/png',
-  data: new Resvg(svg, { font: { loadSystemFonts: false } }).render().asPng().toString('base64'),
-})
+const image = (data) => ({ type: 'image', mimeType: 'image/png', data: data.toString('base64') })
+const png = (svg) => image(toPng(svg))
 const byLabel = (label) => designs.find((p) => p.label === label).values
 const presetName = z.enum(designs.map((p) => p.label))
 
@@ -314,21 +311,42 @@ function digits(studio) {
 }
 tool(
   'export_typeface',
-  'Build the font files on this computer, in a new folder inside ~/Sansery or the folder in SANSERY_OUT. Returns the folder and its files. kit is one cut with TTF, WOFF2, CSS and specimen. family makes several weights from the same design, with italics if wanted. svg draws `text` as vector outlines.',
+  'Build the font files on this computer, in a new folder inside ~/Sansery or the folder in SANSERY_OUT. Returns the folder and its files. kit is one cut with TTF, WOFF2, CSS and specimen. family makes several weights from the same design, with italics if wanted. svg draws `text` as vector outlines. picture is a poster of the typeface to post or send, with `text` large. Look at it before you hand it over.',
   {
     design: given,
-    format: z.enum(['kit', 'family', 'ttf', 'woff2', 'svg', 'json', 'html']).default('kit'),
+    format: z.enum(formats).default('kit'),
     styles: z
       .array(z.enum(Object.keys(weights)))
       .optional()
       .describe('Weights for a family, such as ["400","700"]'),
     italics: z.boolean().optional(),
     text: z.string().max(200).optional(),
+    picture: z
+      .strictObject({
+        layout: z
+          .enum(Object.keys(layouts))
+          .optional()
+          .describe(
+            Object.entries(layouts)
+              .map(([k, tip]) => `${k}: ${tip}.`)
+              .join(' '),
+          ),
+        shape: z.enum(Object.keys(shapes)).optional().describe('wide is 16:9 and the default.'),
+        light: z.boolean().optional().describe('Swaps black and white.'),
+        before: given.optional().describe('The link of the earlier design, for a before and after.'),
+      })
+      .optional(),
   },
-  async ({ design, format, styles, italics, text: words }) => {
+  async ({ design, format, styles, italics, text: words, picture: { before, ...look } = {} }) => {
     const d = readDesign(design)
-    const options = { italics, text: words, ...(styles?.length ? { styles: styles.map(Number) } : {}) }
-    return [text({ ...(await save(d, format, options)), link: await link(d) })]
+    const options = {
+      italics,
+      text: words,
+      ...(styles?.length ? { styles: styles.map(Number) } : {}),
+      ...(format === 'picture' && { ...look, before: before && readDesign(before) }),
+    }
+    const done = text({ ...(await save(d, format, options)), link: await link(d) })
+    return format === 'picture' ? [image(await poster(d, { ...options, width: 1200 })), done] : [done]
   },
   false,
 )

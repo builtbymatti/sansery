@@ -13,6 +13,7 @@ import { railHandlers, startRails, surprise } from './rails'
 import * as dialogs from './dialogs'
 import { closeMenus } from './modal'
 import { copyLink, copyMessage, copySettings } from './handoff'
+import { pictureDialog } from './picture'
 
 type View = 'editor' | 'letter' | 'glyphs' | 'text'
 const root = document.documentElement
@@ -151,6 +152,8 @@ function start() {
   }
   on('#save', dialogs.saveDesign)
   on('#recipe', dialogs.editText)
+  on('#poster', pictureDialog)
+  on('#picture', pictureDialog)
   on('#hand', () => menu('#hand'))
   on('#hand-message', () => copyMessage())
   on('#hand-link', copyLink)
@@ -176,6 +179,13 @@ function start() {
     ['New typeface', 'fresh', 'new typeface create blank', create],
     ['Open file', 'folder', 'open file design json load', () => $('#open').click(), '⌘O'],
     ['Save as file', 'download', 'save as file design json backup', dialogs.saveDesign, '⌘S'],
+    [
+      'Save as picture',
+      'picture',
+      'save as picture image png poster post share x twitter before after',
+      pictureDialog,
+      'P',
+    ],
     ['Edit as text', 'braces', 'edit as text json code agent paste', dialogs.editText],
     ['Save as preset', 'presets', 'save as preset keep', dialogs.savePreset],
     ['Surprise me', 'shuffle', 'surprise random shuffle idea', surprise, 'R'],
@@ -302,6 +312,7 @@ function start() {
     if (k === 'g') $('#metrics').click()
     if (k === 'f') expand()
     if (k === 'o') $('#outline').click()
+    if (k === 'p') pictureDialog()
     if (!plain || el.closest('.rail, .tools')) return
     if (k === 'arrowleft' || k === 'arrowright') {
       e.preventDefault()

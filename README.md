@@ -68,6 +68,8 @@ Start from Signal or one of 14 presets, or mix four of them:
 
 Export gives you TTF, WOFF2 and CSS with a test page, a family with italics, or a word as SVG.
 
+**Save as picture** turns the typeface into a poster to share, also as a before and after.
+
 ## Without an editor or an agent
 
 A link is enough to build the font files:
@@ -75,20 +77,21 @@ A link is enough to build the font files:
 ```sh
 npx sansery-mcp build "https://www.sansery.com/editor/#name=Canal+Sans&weight=700&traps=80"
 npx sansery-mcp build "<link>" --weights 400,700 --italics --out ./fonts
+npx sansery-mcp build "<link>" --format picture --text "Canal"
 ```
 
 `npx sansery-mcp --help` lists all options.
 
 ## What your agent can do
 
-| Tool               | What it does                                                   |
-| ------------------ | -------------------------------------------------------------- |
-| `describe_studio`  | Lists every control with its range, the alternates and presets |
-| `design_typeface`  | Starts or changes a design and returns its link                |
-| `proof_typeface`   | Draws a picture of the typeface with your words                |
-| `explore_typeface` | Draws up to nine relatives of a design to choose from          |
-| `inspect_letter`   | Shows one letter with numbered points, so it can be redrawn    |
-| `export_typeface`  | Writes the font files into a new folder in `~/Sansery`         |
+| Tool               | What it does                                                                 |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `describe_studio`  | Lists every control with its range, the alternates and presets               |
+| `design_typeface`  | Starts or changes a design and returns its link                              |
+| `proof_typeface`   | Draws a picture of the typeface with your words                              |
+| `explore_typeface` | Draws up to nine relatives of a design to choose from                        |
+| `inspect_letter`   | Shows one letter with numbered points, so it can be redrawn                  |
+| `export_typeface`  | Writes the font files into a new folder in `~/Sansery`, or a picture to post |
 
 Two settings can be passed as environment variables. `SANSERY_OUT` changes the folder for fonts. `SANSERY_EDITOR` changes where links lead: `local` for the editor on your own computer, or the address of an editor you host yourself.
 

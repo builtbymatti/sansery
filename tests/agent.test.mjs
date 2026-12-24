@@ -98,6 +98,18 @@ test('an agent designs, looks, corrects and exports', () =>
     assert.equal(vector.folder, join(out, 'Meridian-2'), 'the first folder is left alone')
     assert.match(await readFile(join(vector.folder, vector.files[0]), 'utf8'), /^<svg .*<path d="M/)
 
+    // A poster, large on disk and small in the conversation.
+    const width = (image) => image.readUInt32BE(16)
+    const poster = await call('export_typeface', {
+      design: moved.link,
+      format: 'picture',
+      text: 'Meridian',
+      picture: { before: toLine(initial), shape: 'square' },
+    })
+    isPng(poster.image)
+    const file = await readFile(join(poster.folder, 'Meridian-picture.png'))
+    assert.deepEqual([width(poster.image), width(file)], [1200, 2160])
+
     // A link from a newer version. Only one tool goes on without the missing part, and it says so.
     const later = link + '&shape=4'
     const { isError, content } = await ask('proof_typeface', { design: later })
@@ -208,12 +220,15 @@ test('one command builds a font from a link', async () => {
     // A named folder gets the new version over the old one.
     await run('build', link, '--format', 'ttf', '--out', here)
     await run('build', link, '--format', 'ttf', '--out', here)
+    await run('build', link, '--format', 'picture', '--light', '--out', here)
+    isPng(await readFile(join(here, 'CanalSans-picture.png')))
     await refused(/in quotes/, 'build')
     await refused(/no Sansery design/, 'build', 'http://localhost:7267/')
     await refused(/newer version of Sansery.*sansery-mcp@latest/s, 'build', link + '&shape=4')
     await refused(/no command "biuld"/, 'biuld', link)
     await refused(/Unknown option/, 'build', link, '--wieghts', '400')
-    await refused(/./, 'build', link, '--format', 'docx')
+    await refused(/formats are kit, family/, 'build', link, '--format', 'docx')
+    await refused(/Layouts are word/, 'build', link, '--format', 'picture', '--layout', 'grid')
     await refused(/./, 'build', link, '--weights', '123')
   } finally {
     await rm(out, { recursive: true, force: true })

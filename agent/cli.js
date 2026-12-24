@@ -10,10 +10,14 @@ npx sansery-mcp                  opens the editor on this computer
 npx sansery-mcp build "<link>"   builds the font files from an editor link or a saved design file
 
 Options for build
-  --format    kit (default), family, ttf, woff2, svg, html or json
+  --format    kit (default), family, ttf, woff2, svg, picture, html or json
   --weights   for a family, such as 400,700
   --italics   adds italics to a family
-  --text      the words for svg
+  --text      the words for svg and picture
+  --layout    for a picture: word (default), letter or compare
+  --before    for a picture: the link of an earlier design, to show both
+  --square    for a picture: as high as wide
+  --light     for a picture: black and white swapped
   --out       folder for the files. Without it they go to a new folder in ~/Sansery
 
 As an MCP server
@@ -32,13 +36,15 @@ async function build(source, options) {
   const { readFile } = await import('node:fs/promises')
   if (!source) throw Error('Add the link, in quotes: npx sansery-mcp build "<link>"')
   const from = source.endsWith('.json') ? await readFile(source, 'utf8') : source
-  let design
-  try {
-    design = readDesign(from)
-  } catch (e) {
-    if (!e.message.endsWith(newer)) throw e
-    throw Error(e.message + '\nThe newest one is npx -y sansery-mcp@latest build "<link>"')
+  const read = (from) => {
+    try {
+      return readDesign(from)
+    } catch (e) {
+      if (!e.message.endsWith(newer)) throw e
+      throw Error(e.message + '\nThe newest one is npx -y sansery-mcp@latest build "<link>"')
+    }
   }
+  const design = read(from)
   const { folder, files } = await save(
     design,
     options.format ?? (options.weights || options.italics ? 'family' : 'kit'),
@@ -46,6 +52,10 @@ async function build(source, options) {
       italics: options.italics,
       text: options.text,
       ...(options.weights ? { styles: options.weights.split(',').map(Number) } : {}),
+      layout: options.layout,
+      shape: options.square ? 'square' : 'wide',
+      light: options.light,
+      before: options.before && read(options.before),
     },
     options.out,
   )
@@ -87,6 +97,10 @@ try {
       weights: { type: 'string' },
       italics: { type: 'boolean' },
       text: { type: 'string' },
+      layout: { type: 'string' },
+      square: { type: 'boolean' },
+      light: { type: 'boolean' },
+      before: { type: 'string' },
       out: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },

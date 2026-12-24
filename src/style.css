@@ -1646,6 +1646,31 @@ fieldset {
 #vector {
   margin-top: 18px;
 }
+dialog.picture {
+  width: min(760px, calc(100vw - 28px));
+}
+#preview {
+  aspect-ratio: 16 / 9;
+  max-width: 100%;
+  max-height: calc(100dvh - 330px);
+  margin: 0 auto;
+}
+#preview svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.picture-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 16px;
+}
+#pass-on {
+  width: 100%;
+  margin: 8px 0 -10px;
+}
 .note {
   font-size: 12.5px;
   margin-top: 16px;
@@ -2066,8 +2091,9 @@ kbd {
   }
 }
 @media (max-width: 569px) {
-  /* The menu has it too, and the header needs the room. */
+  /* The menu has both too, and the bars need the room. */
   #theme,
+  #picture,
   .rule span {
     display: none;
   }
