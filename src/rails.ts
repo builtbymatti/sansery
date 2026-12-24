@@ -270,12 +270,12 @@ function grow() {
   next()
 }
 function drawVariant(d: Design, i: number) {
-  if (!all('#litter button')[i])
+  if (!all('[data-child]')[i])
     $('#litter').insertAdjacentHTML(
       'beforeend',
-      `<button class="preset" aria-label="Variation ${i + 1}"><svg class="example" viewBox="0 0 200 180" aria-hidden="true"><path transform="translate(20 0)"/></svg></button>`,
+      `<button class="preset" data-child="${i}" aria-label="Variation ${i + 1}"><svg class="example" viewBox="0 0 200 180" aria-hidden="true"><path transform="translate(20 0)"/></svg></button>`,
     )
-  const tile = all('#litter button')[i]
+  const tile = all('[data-child]')[i]
   $('path', tile).setAttribute('d', word(d, shownWord(), 160, 180))
   tile.onclick = () => {
     change(withLocks(doc.design, lookOf(d)))
