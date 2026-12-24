@@ -74,7 +74,8 @@ test('closed openings, vanishing strokes and merged dots are found at the size o
   const thin = from({ weight: 200, contrast: 90 })
   assert.deepEqual(findings(studio, thin, 'headline'), [])
   assert(cured(thin, 'text', 'thin').letters.length > 5)
-  assert(cured(from({ dots: 150, weight: 900 }), 'headline', 'dots').changes)
+  // The engine keeps white under large dots, but at 13 pixels that isn't enough.
+  assert(cured(from({ dots: 150, weight: 900 }), 'interface', 'dots').changes)
 })
 
 test('I, l and 1 matter in interfaces only, and the alternates it names tell them apart', () => {
