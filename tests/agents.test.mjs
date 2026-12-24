@@ -18,7 +18,6 @@ const pack = JSON.parse(readFileSync('package.json', 'utf8'))
 
 test('the tools in the files are the tools of the server', () => {
   const real = [...readFileSync('agent/mcp.js', 'utf8').matchAll(/^tool\(\s*'(\w+)'/gm)].map((m) => m[1])
-  assert.equal(real.length, 6)
   assert.deepEqual(tools.map(([name]) => name).sort(), real.sort())
 })
 test('install.md installs and does nothing else', () => {

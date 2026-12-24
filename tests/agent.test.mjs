@@ -10,6 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { publicEditor, readDesign, toLine } from '../engine/link.js'
 import { initial, parseDesign } from '../engine/design.js'
+import { tools } from '../site/agents.js'
 
 const cli = new URL('../agent/cli.js', import.meta.url).pathname
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
@@ -46,7 +47,11 @@ test('an agent designs, looks, corrects and exports', () =>
   agent(async ({ client, ask, call, out }) => {
     assert.deepEqual(client.getServerVersion(), { name: 'sansery', version })
     assert.match(client.getInstructions(), /Copy for agent/)
-    assert.equal((await client.listTools()).tools.length, 6)
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    assert.deepEqual(names.sort(), tools.map(([name]) => name).sort())
+    // Claude Code cuts instructions at 2048 characters, Codex reads the first 512.
+    assert(client.getInstructions().length < 2048)
+    assert.match(client.getInstructions().slice(0, 512), /read_guide.*link.*export_typeface/)
     const studio = await call('describe_studio')
     assert.deepEqual(studio.initial, initial)
 
@@ -94,6 +99,8 @@ test('an agent designs, looks, corrects and exports', () =>
     assert.deepEqual(kit.files.sort(), (await readdir(kit.folder, { recursive: true })).sort())
     assert.equal((await readFile(join(kit.folder, 'Meridian.woff2'))).subarray(0, 4).toString(), 'wOF2')
     assert.deepEqual(readDesign(await readFile(join(kit.folder, 'Meridian.json'), 'utf8')), design)
+    // A heading asks for bold. One cut has to answer without the browser making its own.
+    assert.match(await readFile(join(kit.folder, 'font.css'), 'utf8'), /font-weight: 100 900;/)
     const vector = await call('export_typeface', { design: link, format: 'svg', text: 'Hi' })
     assert.equal(vector.folder, join(out, 'Meridian-2'), 'the first folder is left alone')
     assert.match(await readFile(join(vector.folder, vector.files[0]), 'utf8'), /^<svg .*<path d="M/)

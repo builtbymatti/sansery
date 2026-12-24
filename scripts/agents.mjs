@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { alternates, controls, designs, groups } from '../engine/design.js'
 import { asks, home, install, line, own, source, tools } from '../site/agents.js'
+import { guide, topics } from '../agent/guide.js'
 
 const pack = JSON.parse(readFileSync('package.json', 'utf8'))
 const npm = 'https://www.npmjs.com/package/' + pack.name
@@ -69,6 +70,14 @@ last_updated: ${changed}
 ${body.trim()}
 `
 const more = `All pages: ${home}llms.txt`
+/** The guide of the package, for agents that only have the website. */
+const pages = await Promise.all(
+  Object.entries(topics).map(async ([topic, tip]) => [
+    topic,
+    await guide(topic),
+    tip[0].toUpperCase() + tip.slice(1),
+  ]),
+)
 
 const front = page(
   'Sansery: fonts by your agent',
@@ -186,9 +195,9 @@ ${tools.map(([name, does]) => `- \`${name}\` ${does}`).join('\n')}
 
 ## How to work
 
-1. Call \`describe_studio\` once to learn the controls.
-2. Call \`design_typeface\` with a few changes that answer the request. Ask only if you don't know what the font is for.
-3. Call \`proof_typeface\` with words from the person's own project. Look at the picture before you show it.
+1. Call \`read_guide\` and \`describe_studio\` once. The guide has tested starting points under the topic \`recipes\`.
+2. Call \`design_typeface\` with one clear idea and a few changes that answer the request. Ask only if you don't know what the font is for.
+3. Call \`check_typeface\` for what the font is for, then \`proof_typeface\` with words from the person's own project. Look at the picture before you show it.
 4. Send the picture together with the link from the result. The person can change the design by hand there.
 5. Change it in small steps. Pass the link of the last version each time, and send a new picture and link.
 6. If the person pastes a link or a message from the editor, continue from that design.
@@ -216,6 +225,7 @@ Use it when someone wants a sans serif font of their own, for a brand, a headlin
 - [Install Sansery](${home}install.md): One command per agent, how to check it, and nothing else
 - [How to work with Sansery](${home}.well-known/agent-skills/sansery/SKILL.md): The steps from a request to font files, as a skill
 - [Sansery](${home}index.md): What it is, prompts to start with, and what it can do
+${pages.map(([topic, , tip]) => `- [Guide, ${topic}](${home}guide/${topic}.md): ${tip}`).join('\n')}
 - [The editor and its links](${home}editor.md): All ${count} controls, and how to write a design as a link
 
 ## Code
@@ -240,6 +250,7 @@ const map = page(
 - [Editor](${home}editor/): Make a font by hand in the browser. As Markdown: ${home}editor.md
 - [Install Sansery](${home}install.md): The instructions for agents
 - [llms.txt](${home}llms.txt): Where to start as an agent
+${pages.map(([topic, , tip]) => `- [Guide, ${topic}](${home}guide/${topic}.md): ${tip}`).join('\n')}
 - [Agent skill](${home}.well-known/agent-skills/sansery/SKILL.md): How to work with Sansery
 - [Imprint](${home}imprint/) and [Privacy](${home}privacy/): In English and German
 `,
@@ -266,6 +277,7 @@ const files = {
   'editor.md': editor,
   'sitemap.md': map,
   '404.md': missing,
+  ...Object.fromEntries(pages.map(([topic, text]) => [`guide/${topic}.md`, text])),
   'llms.txt': llms,
   'robots.txt': `User-agent: *
 Allow: /

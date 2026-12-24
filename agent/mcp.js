@@ -10,6 +10,7 @@ import { brief, newer, readDesign } from '../engine/link.js'
 import { layouts, shapes } from '../engine/picture.js'
 import { keep, link, local, version } from './editor.js'
 import { formats, poster, save, toPng } from './files.js'
+import { guide, topics } from './guide.js'
 import {
   alternates,
   bearings,
@@ -29,11 +30,13 @@ import {
 const server = new McpServer(
   { name: 'sansery', version },
   {
-    instructions: `Sansery draws sans serif typefaces together with a person.
-1. Call describe_studio once, then design_typeface and proof_typeface. Look at each proof yourself and correct what is off before you show it.
-2. Every design has a link. Send it with each proof, as a clickable link, and say that they can change the typeface by hand there.
-3. "Copy for agent" in the editor gives them a message with a new link. Once they paste it, that link is the current design. Pass it to the tools as it is, never go back to an older one, and leave locked values alone.
-4. When they are happy, export_typeface writes the font files on this computer. If the font is for the project you work in, copy the files there.`,
+    // Some agents only read the first 512 characters, so those have to stand alone.
+    instructions: `Sansery draws sans serif typefaces together with a person. Before the first design call read_guide and describe_studio, once each. Then design_typeface, check_typeface, proof_typeface. Look at every proof yourself and correct what is off before you show it. Send the link of the design with it, as a clickable link: the person can change the typeface by hand there. When they are happy, export_typeface writes the font files on this computer.
+
+- Decide what the brief leaves open and draw. One clear idea per typeface, everything else plain.
+- "Copy for agent" in the editor gives the person a message with a new link. Once they paste it, that link is the current design. Pass it to the tools as it is, never go back to an older one, and leave locked values alone.
+- If the font is for the project you work in, copy the files there. read_guide with the topic project says how.
+- To show the typeface around, export_typeface with the format picture makes a poster of it.`,
   },
 )
 const whole = (spec) => z.int().min(spec.min).max(spec.max)
@@ -71,6 +74,8 @@ const changeable = z.strictObject({
     .optional()
     .describe('Extra kerning by two glyph names. {"A V":-20}'),
 })
+/** In text size the same letters have to work without anybody noticing them. */
+const small = 'Illegal 1lI0O, a quick agreement for 2,480 rooms at €12.60 each. Is this easy to read?'
 /** Designs travel as links, so an agent never has to repeat forty values. */
 const given = z
   .string()
@@ -103,8 +108,33 @@ const byLabel = (label) => designs.find((p) => p.label === label).values
 const presetName = z.enum(designs.map((p) => p.label))
 
 tool(
+  'read_guide',
+  'Advice on type design for this studio, tested on its controls. Read brief before the first design. recipes has starting points as links for a software startup, an interface, editorial, sport, friendly, technical and luxury.',
+  {
+    topic: z
+      .enum(Object.keys(topics))
+      .default('brief')
+      .describe(
+        Object.entries(topics)
+          .map(([k, tip]) => `${k}: ${tip}.`)
+          .join(' '),
+      ),
+  },
+  async ({ topic }) => [{ type: 'text', text: await guide(topic) }],
+)
+// Clients that show resources to people get the same pages there.
+for (const [topic, description] of Object.entries(topics))
+  server.registerResource(
+    topic,
+    `sansery://guide/${topic}`,
+    { title: `Sansery guide: ${topic}`, description, mimeType: 'text/markdown' },
+    async ({ href }) => ({
+      contents: [{ uri: href, mimeType: 'text/markdown', text: await guide(topic) }],
+    }),
+  )
+tool(
   'describe_studio',
-  'List every control with its range and meaning, the alternates, presets, characters and the starting design. Call this first.',
+  'List every control with its range and meaning, the alternates, presets, characters and the starting design. Call it once before the first design.',
   {},
   async () => {
     const { m } = await engine()
@@ -136,7 +166,7 @@ tool(
 )
 tool(
   'design_typeface',
-  'Create or edit a design. Start from a preset, a blend of two presets, or an earlier design as base. Then apply changes. Lists and letter edits in changes replace the old ones. Locked attributes of the base stay as they are. Returns the design and its link.',
+  'Create or edit a design. Start from a link in the recipes of read_guide or an earlier design as base, a preset, or a blend of two presets. Then apply changes. Lists and letter edits in changes replace the old ones. Locked attributes of the base stay as they are. Returns the design and its link.',
   {
     base: given.optional(),
     preset: presetName.optional(),
@@ -173,7 +203,7 @@ tool(
 )
 tool(
   'proof_typeface',
-  'Render a PNG of a design with your own words, the alphabet and figures. Returns the link to send along with it.',
+  'Render a PNG of a design with your own words, the alphabet, figures and two lines in text size. Returns the link to send along with it.',
   {
     design: given,
     sample: z.string().trim().min(1).max(64).optional(),
@@ -187,7 +217,7 @@ tool(
       const k = Math.min(most, 1100 / Math.max(1, width))
       return `<path d="${linePath(studio, d, words, 600 - (width * k) / 2, y, k).d}"/>`
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560"><rect width="100%" height="100%" fill="${light ? '#fff' : '#101010'}"/><g fill="${light ? '#101010' : '#fff'}">${row(sample, 236, 0.21)}${row('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 356, 0.05)}${row('abcdefghijklmnopqrstuvwxyz', 424, 0.05)}${row('0123456789 &?!@ “Hand” minimum', 492, 0.05)}</g></svg>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640"><rect width="100%" height="100%" fill="${light ? '#fff' : '#101010'}"/><g fill="${light ? '#101010' : '#fff'}">${row(sample, 236, 0.21)}${row('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 356, 0.05)}${row('abcdefghijklmnopqrstuvwxyz', 424, 0.05)}${row('0123456789 &?!@ “Hand” minimum', 492, 0.05)}${row(small, 560, 0.022)}${row(small, 600, 0.015)}</g></svg>`
     return [
       png(svg),
       text({

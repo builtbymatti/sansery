@@ -57,6 +57,7 @@ export const asks = [
 export const own = 'Keep going with my font from sansery.com:'
 
 export const tools = [
+  ['read_guide', 'tells you how to get from a request to a good typeface'],
   ['describe_studio', 'lists every control and what it does'],
   ['design_typeface', 'starts or changes a design'],
   ['proof_typeface', 'draws a picture of it with your words'],
@@ -90,7 +91,7 @@ For any other agent, add this to its MCP settings. The Grok Build desktop app re
 
 ## Check it
 
-Most agents load a new MCP server only when they start. If you can't see these six tools yet, ask the user to restart you.
+Most agents load a new MCP server only when they start. If you can't see these tools yet, ask the user to restart you.
 
 ${tools.map(([name, does]) => `- \`${name}\` ${does}`).join('\n')}
 

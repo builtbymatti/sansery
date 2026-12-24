@@ -86,12 +86,15 @@ npx sansery-mcp build "<link>" --format picture --text "Canal"
 
 | Tool               | What it does                                                                 |
 | ------------------ | ---------------------------------------------------------------------------- |
+| `read_guide`       | Tells it how to get from your request to a good typeface                     |
 | `describe_studio`  | Lists every control with its range, the alternates and presets               |
 | `design_typeface`  | Starts or changes a design and returns its link                              |
 | `proof_typeface`   | Draws a picture of the typeface with your words                              |
 | `explore_typeface` | Draws up to nine relatives of a design to choose from                        |
 | `inspect_letter`   | Shows one letter with numbered points, so it can be redrawn                  |
 | `export_typeface`  | Writes the font files into a new folder in `~/Sansery`, or a picture to post |
+
+The guide has starting points for a software startup, an interface, a magazine, a sports club and more, and advice on what goes together. It is plain Markdown in [guide](guide), so you can read it too. If your agent uses skills, there is [one for Sansery](https://www.sansery.com/.well-known/agent-skills/sansery/SKILL.md).
 
 Two settings can be passed as environment variables. `SANSERY_OUT` changes the folder for fonts. `SANSERY_EDITOR` changes where links lead: `local` for the editor on your own computer, or the address of an editor you host yourself.
 
