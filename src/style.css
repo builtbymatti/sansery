@@ -1391,7 +1391,7 @@ dialog {
 #hand-menu {
   left: auto;
   right: 0;
-  width: 304px;
+  width: min(304px, 100vw - 2 * var(--edge));
   transform-origin: top right;
 }
 #hand-menu button {
@@ -1646,6 +1646,10 @@ fieldset {
 #vector {
   margin-top: 18px;
 }
+/* The buttons below stay in sight. */
+#json {
+  max-height: calc(100dvh - 320px);
+}
 dialog.picture {
   width: min(760px, calc(100vw - 28px));
 }
@@ -1739,6 +1743,7 @@ kbd {
 }
 #query {
   outline: none;
+  text-overflow: ellipsis;
   flex: 1;
   min-width: 0;
   height: 54px;
@@ -1901,6 +1906,44 @@ kbd {
   }
   .back:after {
     inset: -12px -10px -1px;
+  }
+  #brand,
+  :is(header, .bar, .dock-bar, #pager, #kern) .icon,
+  #hand,
+  #compare,
+  #size,
+  #edit-text,
+  #export,
+  .switch button {
+    position: relative;
+  }
+  #brand:after,
+  :is(header, .bar, .dock-bar, #pager, #kern) .icon:after,
+  #hand:after,
+  #compare:after,
+  #size:after,
+  #edit-text:after,
+  #export:after,
+  .switch button:after {
+    content: '';
+    position: absolute;
+    inset: -6px -1px;
+  }
+  #brand:after {
+    inset: -12px -10px;
+  }
+  .numeric input {
+    padding: 9px 6px;
+    margin: -9px -6px;
+  }
+  /* An iPhone zooms into a field with smaller type, and does not come back. */
+  .field,
+  textarea.field,
+  #any,
+  #query,
+  #point input,
+  .numeric input:focus {
+    font-size: 16px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2203,7 +2246,81 @@ kbd {
     --head: 88px;
   }
 }
-@media (max-height: 460px) {
+/* Too low for one above the other: the letters on the left, the controls on the right. */
+@media (max-height: 460px) and (min-width: 560px) {
+  :root {
+    --head: 50px;
+    --edge: 16px;
+    --card: calc(
+      100dvh - var(--head) - var(--rail-head) - max(env(safe-area-inset-bottom), var(--space))
+    );
+  }
+  header {
+    padding: 0 max(var(--edge), env(safe-area-inset-right)) 0 max(var(--edge), env(safe-area-inset-left));
+  }
+  nav {
+    height: 100%;
+    gap: clamp(16px, 2.6vw, 30px);
+  }
+  .identity {
+    max-width: calc(50% - 110px);
+  }
+  .menu {
+    max-height: calc(100dvh - var(--head) - 8px);
+  }
+  :root:not(.focus) main {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(min(370px, 56%), 1fr);
+  }
+  #workspace {
+    padding-left: env(safe-area-inset-left);
+  }
+  #dock {
+    border-top: none;
+    border-left: 1px solid var(--line);
+    padding-right: env(safe-area-inset-right);
+  }
+  .rail {
+    --n: 2;
+    --gap: 10px;
+    scroll-snap-type: x proximity;
+  }
+  .rail > *,
+  #litter > * {
+    scroll-snap-align: start;
+  }
+  .rail:is(.sorting, .traveling) {
+    scroll-snap-type: none;
+  }
+  .mixer {
+    grid-column: span 2;
+  }
+  #compare span,
+  .dock-actions .sep,
+  #loupe,
+  #save-preset svg,
+  #changed span,
+  #earlier,
+  #later {
+    display: none;
+  }
+  .dock-bar {
+    gap: 10px;
+  }
+  .dock-actions {
+    gap: 0;
+  }
+  /* Half a screen has no room for what the menu has too. */
+  @container (max-width: 420px) {
+    #align-left,
+    #align-center,
+    #align-right,
+    #picture,
+    #size + #size-menu + .sep {
+      display: none;
+    }
+  }
+}
+@media (max-height: 460px) and (max-width: 559px) {
   body {
     overflow: auto;
   }

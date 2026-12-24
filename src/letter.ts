@@ -328,6 +328,42 @@ function hit(x: number, y: number, touch: boolean) {
   if (Math.abs(X(g.advance) - x) < reach) return { side: 'right' as const }
   return {}
 }
+/** Two fingers move and scale the view. What the first one had begun to drag goes back to its place. */
+const fingers = new Map<number, [number, number]>()
+let pinching = false,
+  untouched = doc.design
+const place = (e: PointerEvent): [number, number] => {
+  const r = $('#canvas').getBoundingClientRect()
+  return [e.clientX - r.left, e.clientY - r.top]
+}
+function touchDown(e: PointerEvent) {
+  if (e.isPrimary) {
+    fingers.clear()
+    pinching = false
+    untouched = doc.design
+  }
+  if (e.pointerType !== 'touch' || fingers.size > 1) return
+  fingers.set(e.pointerId, place(e))
+  if (fingers.size < 2) return
+  $('#canvas').setPointerCapture(e.pointerId)
+  pinching = true
+  const { points, glyphs } = untouched
+  if (doc.design !== untouched) change({ points, glyphs }, true)
+}
+function touchMove(e: PointerEvent) {
+  if (!fingers.has(e.pointerId)) return
+  const middle = () => {
+    const [[ax, ay], [bx, by]] = [...fingers.values()]
+    return { x: (ax + bx) / 2, y: (ay + by) / 2, far: Math.hypot(ax - bx, ay - by) }
+  }
+  const from = pinching && fingers.size > 1 && middle()
+  fingers.set(e.pointerId, place(e))
+  if (!from) return
+  const to = middle()
+  view.x += to.x - from.x
+  view.y += to.y - from.y
+  zoom(to.far / Math.max(1, from.far), to.x, to.y)
+}
 function press(e: PointerEvent) {
   const svg = $<SVGSVGElement>('#canvas')
   if (!e.isPrimary || e.button > 1) return
@@ -338,6 +374,9 @@ function press(e: PointerEvent) {
   svg.focus({ preventScroll: true })
   const target = e.button === 1 || spaceDown ? {} : hit(x, y, touch)
   busy = true
+  // A second finger turns the gesture into a pinch.
+  const drag: typeof track = (e, node, move, done) =>
+    track(e, node, (...to) => pinching || move(...to), done)
   const finish = () => {
     busy = false
     snaps = {}
@@ -357,7 +396,7 @@ function press(e: PointerEvent) {
     repaint()
     if (!chosen.has(i)) return finish()
     const base = snapshot()
-    return track(
+    return drag(
       e,
       svg,
       (dx, dy, ev) => {
@@ -372,7 +411,7 @@ function press(e: PointerEvent) {
     const key = target.side!,
       name = stem(nameNow()),
       from = doc.design.glyphs[name]?.[key] ?? 0
-    return track(
+    return drag(
       e,
       svg,
       (dx) => {
@@ -386,7 +425,7 @@ function press(e: PointerEvent) {
   }
   if (e.button === 1 || spaceDown || touch) {
     const from = { ...view }
-    return track(
+    return drag(
       e,
       svg,
       (dx, dy) => {
@@ -518,7 +557,13 @@ export function startLetter(isVisible: () => boolean) {
   letter = Array.from(doc.sample).find((c) => c.trim() && glyphName(doc.design, c)) ?? 'a'
   nodes = read('nodes', true) === true
   const svg = $<SVGSVGElement>('#canvas')
-  svg.addEventListener('pointerdown', press as EventListener)
+  svg.addEventListener('pointerdown', (e) => {
+    touchDown(e)
+    press(e)
+  })
+  svg.addEventListener('pointermove', touchMove)
+  for (const type of ['pointerup', 'pointercancel'] as const)
+    svg.addEventListener(type, (e) => fingers.delete(e.pointerId))
   svg.addEventListener('pointermove', ((e: PointerEvent) => {
     if (busy) return
     const r = svg.getBoundingClientRect(),
