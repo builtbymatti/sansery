@@ -19,7 +19,7 @@ All values were compared in the same word at 118 and at 16 pixels, starting from
 
 One control in the middle column is a typeface with an idea. Two work when they say the same thing, like squared curves and square dots. Three rarely do.
 
-Up to 28, `traps` only cut tight joins such as those of n and d. From there to 40 the cuts in T, E and H grow in.
+Up to 36, `traps` only cut tight joins such as those of n and d. From 40 on they cut T, E and H too.
 
 `corner`, `roundness` and `contrast` need some `weight` to show. Under 350 they do almost nothing.
 

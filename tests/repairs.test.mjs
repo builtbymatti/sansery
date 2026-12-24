@@ -156,7 +156,9 @@ test('low ink traps only cut tight joins, so T, H and e stay clean by default', 
     Math.abs(ink(flat(name, { ...more, traps })) - ink(flat(name, { ...more, traps: 0 })))
   for (const more of [{}, { weight: 850 }, { width: 75 }, { slant: 12 }, { squareness: 80 }]) {
     for (const name of ['T', 'H', 'E', 'e', 't']) {
-      assert(cut(name, initial.traps, more) < 5, name + ' has barbs with ' + JSON.stringify(more))
+      // 36 is the headline of the website.
+      for (const traps of [initial.traps, 36])
+        assert(cut(name, traps, more) < 5, `${name} has barbs at ${traps} with ${JSON.stringify(more)}`)
       assert(cut(name, 40, more) > 40, name + ' never gets its cuts')
     }
     for (const name of ['n', 'd', 'a'])

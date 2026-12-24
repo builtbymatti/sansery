@@ -1563,7 +1563,7 @@ function finishCorners(shape, ctx) {
         // Tight crotches clog first. A shallow notch in an open join, such as those of T and e, looks
         // like a slip of the pen, so these only get theirs once the cuts are large enough to look meant.
         const wide = clamp((opening / RAD - 57) / 6, 0, 1),
-          share = 1 - wide * (1 - clamp((p.traps - 28) / 12, 0, 1))
+          share = 1 - wide * (1 - clamp((p.traps - 36) / 4, 0, 1))
         // A foot is open to both sides, so a notch would only tear it off.
         if (deep && share && !ctx.roots.some((q) => Math.hypot(q[0] - x, q[1] - y) < 4)) {
           const room = cast(ctx.ink, x + ix * 0.5, y + iy * 0.5, ix, iy, 1500, 2)
