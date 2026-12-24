@@ -577,8 +577,11 @@ export class Studio {
     const flat = Math.atan(slope)
     const nx0 = Math.cos(flat),
       ny0 = -Math.sin(flat)
+    // With thin bars, the diagonal of z is what keeps it as dark as the letters around it.
+    const zed = c > 0 && /^z(\.|$)/i.test(name)
     const grow = (nx, ny) => {
-      const v = (nx * ux + ny * uy) * ey,
+      const across = nx * ux + ny * uy,
+        v = across * (zed && Math.abs(across) < 0.94 ? grade : ey),
         h = (nx * uy - ny * ux) * ex,
         side = (nx * nx0 + ny * ny0) * evenX
       return [v * ux + h * uy + side * nx0, v * uy - h * ux + side * ny0 + evenY * ny]

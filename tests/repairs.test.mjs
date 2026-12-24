@@ -51,6 +51,10 @@ const pairs = letters.flatMap((a) => letters.map((b) => a + b)).filter((p) => !/
 
 test('missing characters show an empty box, not a logo', () => {
   assert.equal(flat('.notdef').length, 2)
+  const wide = (patch) => box('.notdef', patch)[2] - box('.notdef', patch)[0]
+  assert(wide({ width: 75 }) < wide({ width: 125 }) - 100)
+  assert(ink(flat('.notdef', { weight: 900 })) > ink(flat('.notdef', { weight: 200 })) * 1.8)
+  assert(!studio.m.glyphs.includes('uniF8FF'))
   assert.equal(charmap(studio.m, []).get(0xf8ff), undefined)
 })
 test('serifs, flares and tall letters do not run into their neighbors', () => {
@@ -232,6 +236,23 @@ test('ligatures are one outline without overlaps', () => {
 test('two dots stay two dots', () => {
   for (const name of ['uni0308', 'colon'])
     assert.equal(flat(name, { dots: 160, weight: 900 }).length, 2, name)
+})
+test('contrast leaves the diagonal of z dark', () => {
+  for (const name of ['z', 'Z'])
+    for (const weight of [300, 500, 850])
+      for (const patch of [
+        { contrast: 60 },
+        { contrast: 90, stress: 14 },
+        { contrast: 60, slant: 12 },
+      ]) {
+        const middle = (more) => {
+          const design = { ...plain, weight, ...patch, ...more },
+            [, y0, , y1] = bounds(studio.flatten(name, design)),
+            [from, to] = rows(name, design).get(Math.round((y0 + y1) / 24))
+          return to - from
+        }
+        assert(middle() > middle({ contrast: 0 }) * 0.9, name + weight + JSON.stringify(patch))
+      }
 })
 test('square dots stay rectangles, also when they are taller than wide', () => {
   for (const weight of [200, 330, 535, 900])

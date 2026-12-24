@@ -18,9 +18,11 @@ from pathlib import Path
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables as ot
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 ROOT = Path(__file__).resolve().parent
 font = TTFont(ROOT / "Source.ttf", recalcTimestamp=False)
+font.ensureDecompiled(recurse=True)
 glyf, hmtx, gvar = font["glyf"], font["hmtx"], font["gvar"]
 order = font.getGlyphOrder()
 gid = font.getGlyphID
@@ -29,19 +31,44 @@ data = array("h")
 regions, lookup = [], {}
 
 # The source draws the GitHub logo for missing characters and for U+F8FF. Fonts made
-# here show an empty box instead and leave U+F8FF out.
+# here show an empty box instead, and the glyph for U+F8FF does not exist in them.
+LOGO = "uniF8FF"
+order = [name for name in order if name != LOGO]
+del glyf[LOGO], hmtx.metrics[LOGO], gvar.variations[LOGO]
+font.setGlyphOrder(order)
+
+
+def box(width, stroke):
+    right, top = 70 + width, 729
+    inner = [70 + stroke, stroke, right - stroke, top - stroke]
+    return [(70, 0), (70, top), (right, top), (right, 0)] + [
+        (inner[i], inner[j]) for i, j in ((0, 1), (2, 1), (2, 3), (0, 3))
+    ]
+
+
+light = box(460, 34)
 pen = TTGlyphPen(None)
-for box in ([(70, 0), (70, 729), (530, 729), (530, 0)], [(130, 60), (470, 60), (470, 669), (130, 669)]):
-    pen.moveTo(box[0])
-    for point in box[1:]:
+for ring in (light[:4], light[4:]):
+    pen.moveTo(ring[0])
+    for point in ring[1:]:
         pen.lineTo(point)
     pen.closePath()
 missing = pen.glyph()
 missing.recalcBounds(glyf)
-for name in (".notdef", "uniF8FF"):
-    glyf[name], hmtx[name] = missing, (600, 70)
-    gvar.variations[name] = []
-characters = {cp: name for cp, name in font.getBestCmap().items() if cp != 0xF8FF}
+glyf[".notdef"], hmtx[".notdef"] = missing, (600, 70)
+gvar.variations[".notdef"] = [
+    TupleVariation(
+        {axis: (min(peak, 0), peak, max(peak, 0))},
+        [(x - x0, y - y0) for (x, y), (x0, y0) in zip(box(width, stroke), light)]
+        + [(0, 0), (width - 460, 0), (0, 0), (0, 0)],
+    )
+    for axis, peak, width, stroke in (
+        ("wght", 1.0, 520, 104),
+        ("wdth", -1.0, 340, 34),
+        ("wdth", 1.0, 560, 34),
+    )
+]
+characters = {cp: name for cp, name in font.getBestCmap().items() if name != LOGO}
 
 
 def region(axes):

@@ -17,11 +17,13 @@ from pathlib import Path
 import uharfbuzz as hb
 from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
+from shapely.affinity import scale, translate
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = (ROOT / "engine/Source.ttf").read_bytes()
+origin = TTFont(BytesIO(SOURCE))
 plain = dict(traps=0, spacing=0)
 cases = {
     "plain": plain,
@@ -110,6 +112,14 @@ def hb_font(data, axes=None):
     return font, face.upem
 
 
+def unit(shape):
+    """The same shape in a box of 1 by 1, to compare shapes of any size."""
+    x0, y0, x1, y1 = shape.bounds
+    return scale(translate(shape, -x0, -y0), 1 / (x1 - x0), 1 / (y1 - y0), origin=(0, 0))
+
+
+# The source shows the GitHub logo for missing characters. No font from here may do that.
+logos = [unit(ink(origin.getGlyphSet(), name)) for name in (".notdef", "uniF8FF")]
 defaults = dict(weight=535, width=101, optical=60, slant=0)
 problems = []
 for name, patch in cases.items():
@@ -118,7 +128,7 @@ for name, patch in cases.items():
     for tag in font.keys():
         font[tag]
     assert "fvar" not in font and "gvar" not in font
-    assert font["maxp"].numGlyphs == 797 and font["head"].unitsPerEm == 2000
+    assert font["maxp"].numGlyphs == 796 and font["head"].unitsPerEm == 2000
     for g in font.getGlyphOrder():
         font["glyf"][g].expand(font["glyf"])
     # Recompile through fontTools and compare what it derives with what was written.
@@ -131,6 +141,16 @@ for name, patch in cases.items():
             if k in ("checkSumAdjustment", "modified", "maxSizeOfInstructions", "indexToLocFormat", "numberOfHMetrics") or v == new:
                 continue
             problems.append((name, t, k, v, new))
+    assert "uniF8FF" not in font.getGlyphOrder() and 0xF8FF not in font.getBestCmap()
+    drawn = font.getGlyphSet()
+    for g in font.getGlyphOrder():
+        form = ink(drawn, g)
+        if form.is_empty:
+            continue
+        for logo in logos:
+            alike = unit(form).intersection(logo).area / unit(form).union(logo).area
+            if alike > 0.86:
+                problems.append((name, "looks like the GitHub logo", g, round(alike, 3)))
     web = TTFont(dir / f"{name}.woff2")
     assert web["glyf"]["R"].getCoordinates(web["glyf"])[0] == font["glyf"]["R"].getCoordinates(font["glyf"])[0]
     s = defaults | {k: v for k, v in patch.items() if k in defaults}
@@ -156,7 +176,7 @@ for name, patch in cases.items():
                     goal += (shape(theirs, "O", {"kern": False})[0][1] - shape(theirs, "Ö", {"kern": False})[0][1]) * k
                 # Letters that touch in the heavy source get some room.
                 room = 80 if name == "heavy" else 3.1
-                if g != h or not goal - 3.1 < adv < goal + room:
+                if font.getGlyphName(g) != origin.getGlyphName(h) or not goal - 3.1 < adv < goal + room:
                     problems.append((name, w, font.getGlyphName(g), adv, goal))
         if name != "kern50":
             place = {t: v for t, v in axes.items()}
@@ -164,8 +184,6 @@ for name, patch in cases.items():
             for ch in "HOnoagesRQ&8é½“":
                 g = font.getBestCmap()[ord(ch)]
                 p, q = ink(old, g), ink(new, g)
-                from shapely.affinity import scale
-
                 off = scale(p, k, k, origin=(0, 0)).symmetric_difference(q).area / q.area
                 if off > 0.012:
                     problems.append((name, "ink", g, round(off, 4)))
