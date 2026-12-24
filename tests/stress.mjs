@@ -39,7 +39,7 @@ export function faults(g, calm) {
 if (isMainThread) {
   const total = +(process.argv[2] ?? 600),
     seed = +(process.argv[3] ?? 1),
-    threads = 6
+    threads = 4
   const start = performance.now()
   const tally = {}
   let drawn = 0,

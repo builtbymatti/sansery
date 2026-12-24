@@ -21,6 +21,7 @@ To let an agent use this folder instead of the package, give it the command `nod
 | `engine/masters.js`  | Blends the source outlines for weight, width, optical size and italics            |
 | `engine/geometry.js` | Curves: crossings, merging, offsets                                               |
 | `engine/outline.js`  | Turns a design into outlines, step by step                                        |
+| `engine/spacing.js`  | Gives letters their room back when feet, flares or tall shapes bring them close   |
 | `engine/font.js`     | Writes the TrueType file: outlines, kerning, features, names                      |
 | `engine/files.js`    | Kits, families and licenses                                                       |
 | `agent/`             | What `npx sansery-mcp` runs: MCP server, local editor, build command              |

@@ -5,6 +5,7 @@
 import { strToU8 } from 'fflate'
 import { alternates, slug } from './design.js'
 import { kerningRows, scalars } from './masters.js'
+import { spacer } from './spacing.js'
 
 export const EM = 2000
 const SCALE = EM / 1000
@@ -278,6 +279,21 @@ function ownPairs(m, d) {
   return out
 }
 const kernScale = (d) => (d.kerning / 100) * (1 - d.mono / 100) * SCALE
+const kernValues = (m, d) =>
+  kerningRows(
+    m,
+    scalars(m, {
+      wght: d.weight,
+      wdth: d.width,
+      opsz: d.optical,
+      ital: Math.max(0, Math.min(12, d.slant)) / 12,
+    }),
+  )
+/** Kerning of the source for this design, in thousandths of the font size. */
+function drawnKern(m, d, values = kernValues(m, d)) {
+  const k = kernScale(d) / SCALE
+  return (a, b) => (k ? pairKern(m, values, a, b) * k : 0)
+}
 
 function coverage(b, glyphs) {
   b.u16(1, glyphs.length, ...glyphs)
@@ -332,70 +348,111 @@ function pairGrid({ left, right, grid }, values, k) {
   if (b.length > 65535) throw Error('Kerning table is too large.')
   return b
 }
-/** Attachment points for combining accents, as moved by the design. */
-function markTable(glyphs, count) {
-  const marks = [],
-    bases = []
-  glyphs.forEach((g, id) => {
-    const mine = g?.hooks.find((h) => h.mark)
-    if (mine) marks.push([id, mine])
-    const base = g?.hooks.filter((h) => !h.mark) ?? []
-    if (base.length) bases.push([id, base])
-  })
-  if (!marks.length || !bases.length) return null
-  const b = new Bytes(4096)
-  const anchor = (h) => {
-    b.u16(1)
-    b.i16(Math.round(h.x * SCALE), Math.round(h.y * SCALE))
+/** Attachment points for combining accents, as moved by the design. Each kind of accent has its own table. */
+function markTables(glyphs, kinds) {
+  const tables = []
+  for (let cls = 0; cls < kinds; cls++) {
+    const pick = (mark) =>
+      glyphs.flatMap((g, id) => {
+        const hook = g?.hooks.find((h) => h.cls === cls && h.mark === mark)
+        return hook ? [[id, hook]] : []
+      })
+    const marks = pick(true),
+      bases = pick(false)
+    if (!marks.length || !bases.length) continue
+    const b = new Bytes(4096)
+    b.u16(1, 0, 0, 1, 0, 0)
+    ;[marks, bases].forEach((list, i) => {
+      b.view.setUint16(2 + i * 2, b.length)
+      coverage(
+        b,
+        list.map((x) => x[0]),
+      )
+    })
+    ;[marks, bases].forEach((list, i) => {
+      const from = b.length,
+        size = i ? 2 : 4
+      b.view.setUint16(8 + i * 2, from)
+      b.u16(list.length, ...list.flatMap(() => (i ? [0] : [0, 0])))
+      list.forEach(([, h], j) => {
+        b.view.setUint16(from + size + j * size, b.length - from)
+        b.u16(1)
+        b.i16(Math.round(h.x * SCALE), Math.round(h.y * SCALE))
+      })
+    })
+    tables.push(b)
   }
-  b.u16(1, 0, 0, count, 0, 0)
-  b.view.setUint16(2, b.length)
-  coverage(
-    b,
-    marks.map((x) => x[0]),
-  )
-  b.view.setUint16(4, b.length)
-  coverage(
-    b,
-    bases.map((x) => x[0]),
-  )
-  const markAt = b.length
-  b.view.setUint16(8, markAt)
-  b.u16(marks.length)
-  for (const [, h] of marks) b.u16(h.cls, 0)
-  marks.forEach(([, h], i) => {
-    b.view.setUint16(markAt + 4 + i * 4, b.length - markAt)
-    anchor(h)
-  })
-  const baseAt = b.length
-  b.view.setUint16(10, baseAt)
-  b.u16(bases.length)
-  for (let i = 0; i < bases.length * count; i++) b.u16(0)
-  bases.forEach(([, hooks], i) => {
-    for (const h of hooks) {
-      b.view.setUint16(baseAt + 2 + (i * count + h.cls) * 2, b.length - baseAt)
-      anchor(h)
-    }
-  })
-  return b
+  return tables
 }
-function positioning(m, d, values, glyphs, only) {
-  const k = kernScale(d),
+/** Letters with nearly the same needs share one row, which keeps the table small. */
+const SAME = 6
+function sharedRows(rows) {
+  const groups = [{ row: rows[0].map(() => 0), members: [] }]
+  const close = (a, b) => {
+    for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > SAME) return false
+    return true
+  }
+  rows.forEach((row, i) => {
+    const fits = groups.find((g) => close(g.row, row))
+    if (fits) fits.members.push(i)
+    else groups.push({ row, members: [i] })
+  })
+  return groups.slice(1)
+}
+/** Pairs that need more room than the source gives them: colliding accents first, then all letters. */
+function roomTables(glyphs, { near, root, plain, room }) {
+  const list = glyphs.flatMap((g, id) => (g?.advance > 0 && near(id) ? [id] : [])),
+    roots = list.filter((id) => root(id) === id),
+    accented = list.filter((id) => root(id) !== id)
+  if (!roots.length) return []
+  const at = new Map(roots.map((id, i) => [id, i])),
+    place = new Map(list.map((id) => [id, at.get(root(id))])),
+    rows = roots.map((a) => roots.map((b) => plain(a, b) * SCALE)),
+    own = [0],
+    value = (v) => own.push(v) - 1,
+    pairs = [],
+    tables = []
+  for (const a of list) {
+    const row = rows[place.get(a)],
+      seconds = []
+    for (const b of root(a) === a ? accented : roots) {
+      const add = row[place.get(b)],
+        v = room(a, b, add / SCALE) * SCALE
+      if (v > add + 0.5) seconds.push([b, value(v)])
+    }
+    if (seconds.length) pairs.push([a, seconds])
+  }
+  if (pairs.length) tables.push(pairList(pairs, own, 1))
+  const left = sharedRows(rows)
+  if (!left.length) return tables
+  const right = sharedRows(roots.map((_, i) => left.map((g) => g.row[i])))
+  const family = roots.map(() => [])
+  for (const id of list) family[place.get(id)].push(id)
+  const all = (g) => g.members.flatMap((i) => family[i]).sort((x, y) => x - y)
+  const grid = left.flatMap((_, i) => [0, ...right.map((g) => (g.row[i] ? value(g.row[i]) : 0))])
+  tables.push(pairGrid({ left: left.map(all), right: [[], ...right.map(all)], grid }, own, 1))
+  return tables
+}
+function positioning(studio, d, glyphs, only) {
+  const { m } = studio,
+    k = kernScale(d),
+    values = kernValues(m, d),
+    kern = drawnKern(m, d, values),
+    space = spacer(studio, d, kern),
     lookups = [],
     extra = ownPairs(m, d)
   if (only) {
     const list = [...only].filter((g) => glyphs[g]?.advance > 0).sort((x, y) => x - y)
     const pairs = []
-    if (k || extra.size)
-      for (const a of list) {
-        const seconds = [],
-          own = extra.get(a) ?? []
-        for (const b of list) {
-          const v = (k ? pairKern(m, values, a, b) * k : 0) + (own.find((p) => p[0] === b)?.[1] ?? 0)
-          if (Math.abs(v) >= 0.5) seconds.push([b, v])
-        }
-        if (seconds.length) pairs.push([a, seconds])
+    for (const a of list) {
+      const seconds = [],
+        own = extra.get(a) ?? []
+      for (const b of list) {
+        const v = (kern(a, b) + space.room(a, b)) * SCALE + (own.find((p) => p[0] === b)?.[1] ?? 0)
+        if (Math.abs(v) >= 0.5) seconds.push([b, v])
       }
+      if (seconds.length) pairs.push([a, seconds])
+    }
     if (!pairs.length) return null
     // Values are already resolved, so every pair is its own row.
     const own = []
@@ -408,6 +465,8 @@ function positioning(m, d, values, glyphs, only) {
           2,
           subs.map((s) => (s.pairs ? pairList(s.pairs, values, k) : pairGrid(s, values, k))),
         ])
+    const more = roomTables(glyphs, space)
+    if (more.length) lookups.push([2, more])
     if (extra.size) {
       const own = []
       lookups.push([
@@ -421,8 +480,8 @@ function positioning(m, d, values, glyphs, only) {
         ],
       ])
     }
-    const marks = markTable(glyphs, m.marks)
-    if (marks) lookups.push([4, [marks]])
+    const marks = markTables(glyphs, m.marks)
+    if (marks.length) lookups.push([4, marks])
   }
   if (!lookups.length) return null
   const kerns = lookups.flatMap(([t], i) => (t === 2 ? [i] : [])),
@@ -720,9 +779,7 @@ export function writeFont(studio, d, { only = null, style = 'Regular' } = {}) {
   }
   tables.post = post.done()
 
-  const ital = Math.max(0, Math.min(12, d.slant)) / 12
-  const values = kerningRows(m, scalars(m, { wght: d.weight, wdth: d.width, opsz: d.optical, ital }))
-  const gpos = positioning(m, d, values, glyphs, wanted)
+  const gpos = positioning(studio, d, glyphs, wanted)
   if (gpos) tables.GPOS = gpos
   if (only) {
     delete tables.GDEF
@@ -748,10 +805,8 @@ function box(contours) {
 /** Kerning between two glyph ids, in thousandths of the font size. */
 export function kerning(studio, d) {
   const { m } = studio,
-    ital = Math.max(0, Math.min(12, d.slant)) / 12,
-    k = kernScale(d) / SCALE,
-    values = kerningRows(m, scalars(m, { wght: d.weight, wdth: d.width, opsz: d.optical, ital }))
+    kern = drawnKern(m, d),
+    { room } = spacer(studio, d, kern)
   return (a, b) =>
-    (k ? pairKern(m, values, a, b) * k : 0) +
-    (d.pairs?.[m.glyphs[a] + ' ' + m.glyphs[b]] ?? 0) * (1 - d.mono / 100)
+    kern(a, b) + room(a, b) + (d.pairs?.[m.glyphs[a] + ' ' + m.glyphs[b]] ?? 0) * (1 - d.mono / 100)
 }

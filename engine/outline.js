@@ -434,7 +434,9 @@ export class Studio {
     // Sides of the letter that already carry an accent. More accents go to the free side.
     const taken = new Set(parts.slice(1).map((part, i) => extent(source[i + 1])[1] + part.y > 0))
     if (natural > 0 && !turned && marks) {
-      advance = drawn.advance + (natural - source[0].advance) * (1 - p.mono / 100)
+      // The source spaces ö, š or Ú wider than the plain letters. Only strokes at the side need that.
+      const extra = /^(Eth|[Ll]slash|uhorn)/.test(name) ? natural - source[0].advance : 0
+      advance = drawn.advance + extra * (1 - p.mono / 100)
       const flat = extent(source[0])
       const middle = (flat[0] + flat[2]) / 2
       for (let i = 1; i < parts.length; i++) {
@@ -1136,9 +1138,12 @@ function addSerifs(strokes, ctx) {
         const body = up && kind === 'lower' ? Math.abs(e.y - ctx.top) : near
         if (Math.min(near, body) > T * 0.25 + 12) continue
         sides = [1, 1]
+        // Two strokes that meet in a point are not a stem, however steep they are.
+        if (up ? name === 'A' : /^[VWvw]$/.test(name)) continue
         if (up) {
           if (name === 't' || name === 'f' || name.startsWith('one') || name.startsWith('four')) continue
-          if (kind === 'lower' && e.type === 'stem') sides = [1, 0]
+          // Upright stems get a flag to the left, the slanted strokes of v, w and y a full foot.
+          if (kind === 'lower' && e.type === 'stem' && !/^[vwy]$/.test(name)) sides = [1, 0]
         }
       }
       const s = contour.runs[i][0]

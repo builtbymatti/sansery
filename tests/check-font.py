@@ -29,23 +29,34 @@ cases = {
     "heavy": plain | dict(weight=860, width=121, optical=90, slant=12),
     "kern50": plain | dict(kerning=50),
     "mono": dict(mono=100, serif=30, features=["ss05", "ss08", "tnum"]),
+    "slab": dict(serif=60, xHeight=20, weight=700, spacing=-10, features=["tnum"]),
     "wild": dict(
         contrast=70, stress=20, flare=60, terminal=80, traps=60, corner=30, stencil=20,
         ascender=80, descender=60, capHeight=40, slant=-9, squareness=60, features=["ss01", "ss06"],
         glyphs={"a": {"weight": 40, "left": 10}}, points={"n": {"3": [10, -4]}},
     ),
 }
+words = "AVATAR To Ty Yo. LT Wave, fjord kv r. “Ta” 7/4 Öl Éa řa PA, F. xo wa ľ" .split()
 script = """
-import { build } from './engine/node.js'
+import { build, engine } from './engine/node.js'
 import { initial } from './engine/design.js'
+import { setLine } from './engine/text.js'
 import { writeFileSync } from 'node:fs'
-const [dir, cases] = process.argv.slice(1)
-for (const [name, patch] of Object.entries(JSON.parse(cases)))
-  for (const type of ['ttf', 'woff2']) writeFileSync(dir + '/' + name + '.' + type, (await build({ ...initial, ...patch, name }, type)).data)
+const [dir, cases, words] = process.argv.slice(1)
+const studio = await engine()
+for (const [name, patch] of Object.entries(JSON.parse(cases))) {
+  const design = { ...initial, ...patch, name }
+  for (const type of ['ttf', 'woff2']) writeFileSync(dir + '/' + name + '.' + type, (await build(design, type)).data)
+  const line = (word) => {
+    const { glyphs, width } = setLine(studio, design, word)
+    return glyphs.map((g, i) => ((glyphs[i + 1]?.x ?? width) - g.x) * 2)
+  }
+  writeFileSync(dir + '/' + name + '.json', JSON.stringify(Object.fromEntries(JSON.parse(words).map((w) => [w, line(w)]))))
+}
 """
 dir = Path(tempfile.mkdtemp())
 subprocess.run(
-    ["node", "--input-type=module", "-e", script, str(dir), json.dumps(cases)], cwd=ROOT, check=True
+    ["node", "--input-type=module", "-e", script, str(dir), json.dumps(cases), json.dumps(words)], cwd=ROOT, check=True
 )
 
 
@@ -88,7 +99,7 @@ def shape(font, text, features=None):
     buf.add_str(text)
     buf.guess_segment_properties()
     hb.shape(font, buf, features or {})
-    return [(i.codepoint, p.x_advance, p.x_offset) for i, p in zip(buf.glyph_infos, buf.glyph_positions)]
+    return [(i.codepoint, p.x_advance, p.x_offset, p.y_offset) for i, p in zip(buf.glyph_infos, buf.glyph_positions)]
 
 
 def hb_font(data, axes=None):
@@ -99,7 +110,6 @@ def hb_font(data, axes=None):
     return font, face.upem
 
 
-words = "AVATAR To Ty Yo. LT Wave, fjord kv r. “Ta” 7/4 Öl Éa řa PA, F. xo wa ľ" .split()
 defaults = dict(weight=535, width=101, optical=60, slant=0)
 problems = []
 for name, patch in cases.items():
@@ -139,9 +149,14 @@ for name, patch in cases.items():
             b = shape(theirs, w, {"liga": False})
             loose = shape(theirs, w, {"liga": False, "kern": False})
             half = patch.get("kerning", 100) / 100
-            for (g, adv, _), (h, want, _), (_, bare, _) in zip(a, b, loose, strict=True):
+            for (g, adv, *_), (h, want, *_), (_, bare, *_) in zip(a, b, loose, strict=True):
                 goal = (bare + (want - bare - track) * half) * k
-                if g != h or abs(adv - goal) > 3.1:
+                # The source spaces some accented letters wider than the plain ones. Here they match.
+                if font.getGlyphName(g) == "Odieresis":
+                    goal += (shape(theirs, "O", {"kern": False})[0][1] - shape(theirs, "Ö", {"kern": False})[0][1]) * k
+                # Letters that touch in the heavy source get some room.
+                room = 80 if name == "heavy" else 3.1
+                if g != h or not goal - 3.1 < adv < goal + room:
                     problems.append((name, w, font.getGlyphName(g), adv, goal))
         if name != "kern50":
             place = {t: v for t, v in axes.items()}
@@ -155,12 +170,25 @@ for name, patch in cases.items():
                 if off > 0.012:
                     problems.append((name, "ink", g, round(off, 4)))
     if name == "mono":
-        widths = {adv for _, adv, _ in shape(mine, "iIlWm.0@½é“—")}
+        widths = {adv for _, adv, *_ in shape(mine, "iIlWm.0@½é“—")}
         if len(widths) != 1 or not font["post"].isFixedPitch:
             problems.append((name, widths))
-    # A combining accent lands above its letter.
-    e = shape(mine, "n\u0301")
-    assert len(e) == 2 or font.getGlyphName(e[0][0]) == "nacute", e
+    # Combining accents land on letters that have no accented form of their own.
+    boxes = font["glyf"]
+    for text, above in (("x\u0301", True), ("m\u0302", True), ("x\u0323", False)):
+        base, mark = shape(mine, text)
+        b, m = (boxes[font.getGlyphName(i[0])] for i in (base, mark))
+        x, y = mark[2] + base[1], mark[3]
+        middle = x + (m.xMin + m.xMax) / 2
+        if not b.xMin - 40 < middle < b.xMax + 120:
+            problems.append((name, "accent beside the letter", ascii(text), middle, b.xMin, b.xMax))
+        if (m.yMin + y < b.yMax - 40) if above else (m.yMax + y > 10):
+            problems.append((name, "accent in the letter", ascii(text), y))
+    # The editor, SVG files and the font space the same text alike.
+    for w, widths in json.loads((dir / f"{name}.json").read_text()).items():
+        for (_, adv, _, _), want in zip(shape(mine, w), widths, strict=True):
+            if abs(adv - want) > 7:
+                problems.append((name, "editor and font differ", w, adv, want))
     print(name, len(data), "bytes", len(font["GPOS"].table.LookupList.Lookup), "lookups", len((dir / f"{name}.woff2").read_bytes()), "as WOFF2")
 for p in problems[:30]:
     print("PROBLEM", *p)

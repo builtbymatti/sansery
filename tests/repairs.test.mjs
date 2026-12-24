@@ -1,0 +1,180 @@
+// Every fault found in the drawn letters stays fixed.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { strFromU8, unzipSync } from 'fflate'
+import { designs, initial } from '../engine/design.js'
+import { charmap } from '../engine/font.js'
+import { area, bounds } from '../engine/geometry.js'
+import { build, engine } from '../engine/node.js'
+import { setLine } from '../engine/text.js'
+
+const studio = await engine()
+const plain = { ...initial, traps: 0, spacing: 0 }
+const flat = (name, patch) => studio.flatten(name, { ...plain, ...patch })
+const box = (name, patch) => bounds(flat(name, patch))
+const ink = (contours) => -contours.reduce((sum, c) => sum + area(c), 0)
+
+/** Rows of a letter, 12 units apart: where its ink begins and ends. */
+function rows(name, design) {
+  const out = new Map()
+  for (const c of studio.flatten(name, design))
+    for (const s of c)
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40,
+          u = 1 - t
+        const x = u * u * s.x0 + 2 * u * t * s.x1 + t * t * s.x2,
+          y = Math.round((u * u * s.y0 + 2 * u * t * s.y1 + t * t * s.y2) / 12)
+        const row = out.get(y) ?? out.set(y, [Infinity, -Infinity]).get(y)
+        row[0] = Math.min(row[0], x)
+        row[1] = Math.max(row[1], x)
+      }
+  return out
+}
+/** Smallest white space between neighbors in a list of pairs. */
+function tightest(design, pairs) {
+  const known = new Map()
+  const of = (name) => known.get(name) ?? known.set(name, rows(name, design)).get(name)
+  let worst = [Infinity, '']
+  for (const pair of pairs) {
+    const [a, b] = setLine(studio, design, pair).glyphs,
+      left = of(a.name)
+    for (const [y, [from]] of of(b.name))
+      if (left.has(y)) {
+        const gap = b.x - a.x + from - left.get(y)[1]
+        if (gap < worst[0]) worst = [gap, pair]
+      }
+  }
+  return worst
+}
+const letters = [...'AEFKLRTVWXYZafgjkrstvwxyz']
+const pairs = letters.flatMap((a) => letters.map((b) => a + b)).filter((p) => !/^[a-z][A-Z]/.test(p))
+
+test('missing characters show an empty box, not a logo', () => {
+  assert.equal(flat('.notdef').length, 2)
+  assert.equal(charmap(studio.m, []).get(0xf8ff), undefined)
+})
+test('serifs, flares and tall letters do not run into their neighbors', () => {
+  const preset = (name) => ({ ...initial, ...designs.find((x) => x.label === name).values })
+  for (const [label, design] of Object.entries({
+    Slab: preset('Slab'),
+    Saloon: preset('Saloon'),
+    feet: { ...plain, serif: 60 },
+    'long feet': { ...plain, serif: 100, weight: 700 },
+    flare: { ...plain, flare: 100 },
+    tall: { ...plain, xHeight: 60, width: 80, weight: 800, optical: 100 },
+    backslant: { ...plain, slant: -12 },
+  })) {
+    const [gap, pair] = tightest(design, pairs)
+    assert(gap > 3, `${label}: ${pair} is ${gap.toFixed(1)} apart`)
+  }
+})
+test('spacing by hand counts in full, also between slabs', () => {
+  const width = (patch) => setLine(studio, { ...plain, serif: 60, ...patch }, 'kx').width
+  assert(Math.abs(width({ spacing: -40 }) - width({}) + 80) < 0.5)
+  assert(Math.abs(width({ pairs: { 'k x': -30 } }) - width({}) + 30) < 0.5)
+})
+test('accented letters are as wide as the plain ones', () => {
+  for (const patch of [{ weight: 400, optical: 100 }, { weight: 900, optical: 100 }, { width: 125 }])
+    for (const pair of [
+      'o odieresis',
+      's scaron',
+      'z zcaron',
+      'U Uacute',
+      'w wcircumflex',
+      'e eacute',
+    ]) {
+      const [a, b] = pair.split(' ').map((n) => studio.draw(n, { ...plain, ...patch }).advance)
+      assert(Math.abs(a - b) < 0.01, pair)
+    }
+})
+test('accented letters follow the letter they are built from', () => {
+  studio.draw('aacute', plain)
+  const heavy = { ...plain, glyphs: { a: { left: 40 } } }
+  assert.equal(studio.draw('aacute', heavy).advance, studio.draw('a', heavy).advance)
+})
+test('accents stay above their letter at any slant', () => {
+  const offset = (name, slant) => {
+    const { parts } = studio.draw(name, { ...plain, slant })
+    const [a, b] = parts.map((p) => {
+      const c = studio.flatten(p.name, { ...plain, slant }),
+        [x0, y0, x1, y1] = bounds(c)
+      const lean = Math.tan((slant * Math.PI) / 180)
+      return (x0 + x1) / 2 + p.x - ((y0 + y1) / 2 + p.y) * lean
+    })
+    return b - a
+  }
+  // Up to 12 degrees the italic is drawn. Beyond it and to the left, the upright letters lean.
+  for (const name of ['odieresis', 'i', 'Oacute', 'Aacute'])
+    for (const [slant, drawn] of [
+      [-12, 0],
+      [18, 12],
+    ])
+      assert(Math.abs(offset(name, slant) - offset(name, drawn)) < 11, name + ' at ' + slant)
+})
+test('tabular figures share one width, with and without slabs', () => {
+  for (const patch of [{}, { weight: 900 }, { serif: 60 }, { width: 75, optical: 100 }]) {
+    const design = { ...plain, ...patch, features: ['tnum'] }
+    const widths = [...'0123456789'].map((ch) => setLine(studio, design, ch).width.toFixed(1))
+    assert.equal(new Set(widths).size, 1, widths.join(' '))
+  }
+})
+test('slabs stay inside a fixed width', () => {
+  for (const name of ['m', 'W', 'M', 'w', 'x']) {
+    const design = { ...plain, mono: 100, serif: 60, weight: 700 },
+      [left, , right] = bounds(studio.flatten(name, design))
+    assert(left >= -1 && right <= studio.draw(name, design).advance + 1, name)
+  }
+})
+test('ink traps leave the feet alone', () => {
+  const feet = flat('I', { serif: 60 })
+  assert(Math.abs(ink(flat('I', { serif: 60, traps: 100 })) - ink(feet)) < 1)
+})
+test('v, w and y have feet on both sides, and points have none', () => {
+  const width = (name, serif) => box(name, { serif })[2] - box(name, { serif })[0]
+  for (const name of 'vwy') assert(width(name, 60) - width(name, 0) > 100, name)
+  for (const patch of [{}, { width: 75, weight: 300 }, { width: 75, weight: 900 }])
+    for (const name of ['v', 'w', 'V', 'W']) {
+      const low = (serif) => {
+        const xs = flat(name, { ...patch, serif })
+          .flat()
+          .filter((s) => s.y0 < 2)
+          .map((s) => s.x0)
+        return Math.max(...xs) - Math.min(...xs)
+      }
+      assert(Math.abs(low(60) - low(0)) < 2, name + ' has feet at the bottom')
+    }
+})
+test('the leg of R stands on the baseline', () => {
+  for (const patch of [
+    { terminal: 100 },
+    { terminal: -80 },
+    { contrast: 90 },
+    { terminal: 100, weight: 900 },
+  ])
+    assert(Math.abs(box('R', patch)[1]) < 1.5, JSON.stringify(patch))
+})
+test('dashes survive high contrast', () => {
+  for (const name of ['hyphen', 'endash', 'plus', 'equal'])
+    assert(ink(flat(name, { contrast: 100 })) > ink(flat(name)) * 0.4, name)
+})
+test('openings survive reversed contrast', () => {
+  for (const weight of [500, 900])
+    for (const name of ['e', 'g', 's']) {
+      const count = (patch) => flat(name, { weight, ...patch }).length
+      assert.equal(count({ contrast: -100 }), count({}), name)
+    }
+})
+test('stencil cuts divide a letter once and leave small parts whole', () => {
+  const solids = (name, patch) => flat(name, patch).filter((c) => area(c) < 0).length
+  assert.equal(solids('o', { stencil: 40 }), 2)
+  assert.equal(solids('eight', { stencil: 40 }), 2)
+  assert.equal(solids('l', { stencil: 40 }), 1)
+})
+test('two dots stay two dots', () => {
+  for (const name of ['uni0308', 'colon'])
+    assert.equal(flat(name, { dots: 160, weight: 900 }).length, 2, name)
+})
+test('a kit covers every weight, so browsers add no fake bold', async () => {
+  const { data } = await build({ ...initial, name: 'Harbor Test', weight: 535 }, 'kit')
+  assert.match(strFromU8(unzipSync(data)['font.css']), /font-weight: 100 900;/)
+})

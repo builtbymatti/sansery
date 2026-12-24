@@ -1,0 +1,206 @@
+/**
+ * Keeps letters apart. The kerning of the source only knows the shapes of the source. Serifs, flares,
+ * a taller x-height or a tilt change where two letters come close. So every pair is measured again and
+ * gets back the room it had before, up to a limit. Pairs that still have their room stay as they are,
+ * and the Spacing control and edits by hand always count on top.
+ */
+import { fromPoints } from './geometry.js'
+import { advanceOf, instance } from './masters.js'
+
+const STEP = 16,
+  LOW = -340,
+  BANDS = 96
+/** Room that a pair can ask back. Beyond it, letters are far enough apart either way. */
+const PLENTY = 40
+/** Differences nobody sees. Leaving them out keeps the kerning table small. */
+const TRIFLE = 2
+/** Strokes above each other need less room the further apart they are. */
+const FADE = [0, 0, 64, 128]
+
+/** Ink of a letter in horizontal bands: how far it reaches to the left and to the right. */
+export function edges(contours) {
+  const left = new Float64Array(BANDS).fill(Infinity),
+    right = new Float64Array(BANDS).fill(-Infinity)
+  const put = (i, x) => {
+    if (i < 0 || i >= BANDS) return
+    if (x < left[i]) left[i] = x
+    if (x > right[i]) right[i] = x
+  }
+  const stroke = (x0, y0, x1, y1) => {
+    if (y0 > y1) [x0, y0, x1, y1] = [x1, y1, x0, y0]
+    const from = Math.floor((y0 - LOW) / STEP),
+      to = Math.floor((y1 - LOW) / STEP)
+    put(from, x0)
+    put(to, x1)
+    for (let i = from + 1; i <= to; i++) {
+      const x = x0 + ((x1 - x0) * (LOW + i * STEP - y0)) / (y1 - y0)
+      put(i - 1, x)
+      put(i, x)
+    }
+  }
+  for (const c of contours)
+    for (const s of c) {
+      if (!s.q) {
+        stroke(s.x0, s.y0, s.x2, s.y2)
+        continue
+      }
+      let x = s.x0,
+        y = s.y0
+      for (let k = 1; k <= 5; k++) {
+        const t = k / 5,
+          u = 1 - t
+        const nx = u * u * s.x0 + 2 * u * t * s.x1 + t * t * s.x2,
+          ny = u * u * s.y0 + 2 * u * t * s.y1 + t * t * s.y2
+        stroke(x, y, nx, ny)
+        x = nx
+        y = ny
+      }
+    }
+  return { left, right }
+}
+/** White before and after a letter, without what the person added to it. */
+function sides(contours, advance, before = 0, after = 0) {
+  const { left, right } = edges(contours)
+  const out = {
+    before: left,
+    after: new Float64Array(BANDS).fill(Infinity),
+    least: Infinity,
+    tight: Infinity,
+    low: BANDS,
+    high: -1,
+  }
+  for (let i = 0; i < BANDS; i++) {
+    let reach = -Infinity
+    for (let j = Math.max(0, i - 3); j < Math.min(BANDS, i + 4); j++)
+      reach = Math.max(reach, right[j] - FADE[Math.abs(i - j)])
+    if (reach === -Infinity) continue
+    out.low = Math.min(out.low, i)
+    out.high = i
+    out.after[i] = advance - after - reach
+    left[i] -= before
+    out.least = Math.min(out.least, left[i])
+    out.tight = Math.min(out.tight, out.after[i])
+  }
+  return out
+}
+function meet(a, b) {
+  const high = Math.min(a.high, b.high),
+    { after } = a,
+    { before } = b
+  let gap = Infinity
+  for (let i = Math.max(a.low, b.low); i <= high; i++) {
+    const g = after[i] + before[i]
+    if (g < gap) gap = g
+  }
+  return gap
+}
+/** A letter as the source draws it, at the weight and width of the design. */
+function source(studio, id, w, lean, root) {
+  const { m } = studio
+  const draw = (id, depth) => {
+    const g = instance(m, id, w)
+    if (g.kind !== 2) return g.count ? fromPoints(g.xs, g.ys, g.on, g.ends) : []
+    if (depth > 4) return []
+    return g.parts.flatMap(({ id, matrix: [a, b, c, d] }, i) => {
+      const move = (s, k) => [
+        a * s['x' + k] + c * s['y' + k] + g.xs[i],
+        b * s['x' + k] + d * s['y' + k] + g.ys[i],
+      ]
+      return draw(id, depth + 1).map((contour) =>
+        contour.map((s) => {
+          const [[x0, y0], [x1, y1], [x2, y2]] = [move(s, 0), move(s, 1), move(s, 2)]
+          return { x0, y0, x1, y1, x2, y2, q: s.q }
+        }),
+      )
+    })
+  }
+  const contours = draw(id, 0)
+  if (lean)
+    for (const c of contours)
+      for (const s of c) {
+        s.x0 += s.y0 * lean
+        s.x1 += s.y1 * lean
+        s.x2 += s.y2 * lean
+      }
+  return sides(contours, advanceOf(m, root, w))
+}
+
+/** Signs that stand right next to letters. Letters and figures are always measured. */
+const NEAR =
+  /^(period|comma|colon|semicolon|exclam|question|quote|guil|hyphen|endash|emdash|paren|brace|bracket|slash|ampersand|at$|f_|t_)/
+const SKIP = /\.(tf|numr|dnom)|^fraction$/
+
+/**
+ * Extra room for pairs of glyph ids in thousandths of the font size, for one design. `kern` gives the
+ * kerning of the source for a pair. An accented letter gets the room of the plain letter, its `root`,
+ * and `room` adds something only where the accent itself would hit a plain neighbor.
+ */
+export function spacer(studio, d, kern) {
+  const { m } = studio
+  if (d.mono === 100) return { near: () => false, room: () => 0 }
+  const ital = Math.max(0, Math.min(12, d.slant)) / 12,
+    lean = Math.tan(((d.slant - ital * 12) * Math.PI) / 180),
+    { w } = studio.space(d.weight, d.width, d.optical, ital)
+  const place = [d.weight, d.width, d.optical, d.slant].join()
+  if (studio.place !== place) {
+    studio.place = place
+    studio.before = []
+  }
+  // Feet that point at each other need more air than two strokes that pass.
+  const least = 10 + Math.min(d.serif, 60) * 0.3,
+    share = 1 - d.mono / 100,
+    half = d.spacing / 2,
+    before = studio.before,
+    now = [],
+    roots = []
+  studio.sides ??= new WeakMap()
+  const measure = (id) => {
+    const name = m.glyphs[id],
+      other = studio.kinds.get(name) === 'other'
+    if (SKIP.test(name) || (other && !NEAR.test(name))) return null
+    const glyph = studio.draw(name, d)
+    let s = studio.sides.get(glyph)
+    if (!s) {
+      const own = d.glyphs?.[name.split('.')[0]] ?? {}
+      s = sides(studio.flatten(name, d), glyph.advance, half + (own.left ?? 0), half + (own.right ?? 0))
+      s.other = other
+      studio.sides.set(glyph, s)
+    }
+    return s
+  }
+  const seen = (id) => (now[id] === undefined ? (now[id] = measure(id)) : now[id])
+  const was = (id) => (before[id] ??= source(studio, id, w, lean, root(id)))
+  const root = (id) => {
+    if (roots[id] !== undefined) return roots[id]
+    const { parts, base, advance } = studio.draw(m.glyphs[id], d)
+    const accented =
+      parts?.length > 1 &&
+      base.advance === advance &&
+      parts.slice(1).every((part) => studio.kinds.get(part.name) === 'other')
+    return (roots[id] = accented ? root(m.ids.get(parts[0].name)) : id)
+  }
+  const plain = (a, b) => {
+    const left = seen(a),
+      right = seen(b)
+    if (!left || !right || left.tight + right.least >= PLENTY + 200 || (left.other && right.other))
+      return 0
+    const k = kern(a, b),
+      gap = meet(left, right) + k
+    if (gap >= PLENTY) return 0
+    // A few heavy or slanted pairs touch in the source already. They get the least room too.
+    const room = Math.max(least, Math.min(PLENTY, meet(was(a), was(b)) + k))
+    return Math.max(0, room - gap - TRIFLE) * share
+  }
+  const room = (a, b, add = plain(root(a), root(b))) => {
+    if ((root(a) === a) === (root(b) === b)) return add
+    const left = seen(a),
+      right = seen(b)
+    if (!left || !right || left.tight + right.least >= least + 200) return add
+    const k = kern(a, b),
+      gap = meet(left, right) + k + add
+    if (gap >= least) return add
+    const goal = Math.min(least, meet(was(a), was(b)) + k)
+    return add + Math.max(0, goal - gap - TRIFLE) * share
+  }
+  return { near: (id) => !!seen(id), root, plain, room }
+}
