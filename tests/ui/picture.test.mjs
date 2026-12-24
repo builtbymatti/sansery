@@ -78,6 +78,13 @@ ui(
     assert.deepEqual([name, type], ['SignalSans-word.png', 'image/png'])
     assert(bytes > 10000)
     await t.shot('picture-phone')
+    // Held sideways, the picture stays large and the button in sight.
+    await page.setViewportSize({ width: 750, height: 342 })
+    await t.frames()
+    const box = (s) => page.locator(s).boundingBox()
+    assert((await box('#preview')).width > 300)
+    const { y, height } = await box('#dialog .primary')
+    assert(y + height < 342)
   },
   phone,
 )
