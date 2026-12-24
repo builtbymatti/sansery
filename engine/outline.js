@@ -931,14 +931,17 @@ function findEnd(runs, i, ctx) {
             : 'diagonal',
   }
 }
-const isDot = (contour, T) => {
+const isDot = (contour, { T, name }) => {
   const b = bounds([contour.runs.flat()]),
-    w = b[2] - b[0],
-    h = b[3] - b[1]
-  return Math.max(w, h) < T * 2.2 + 20 && Math.max(w, h) < 1.5 * Math.min(w, h)
+    long = Math.max(b[2] - b[0], b[3] - b[1]),
+    short = Math.min(b[2] - b[0], b[3] - b[1])
+  // Thin square dots are much taller than wide and still have no stroke ends.
+  const square = contour.runs.length === 4 && contour.runs.every((r) => r.length === 1 && !r[0].q)
+  if (square && DOTS.test(name)) return long < 300
+  return long < T * 2.2 + 20 && long < 1.5 * short
 }
 function ends(contour, ctx) {
-  if (contour.round || isDot(contour, ctx.T)) return []
+  if (contour.round || isDot(contour, ctx)) return []
   const out = []
   for (let i = 0; i < contour.runs.length; i++) {
     const e = findEnd(contour.runs, i, ctx)

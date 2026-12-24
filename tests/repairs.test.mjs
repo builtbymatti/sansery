@@ -233,6 +233,17 @@ test('two dots stay two dots', () => {
   for (const name of ['uni0308', 'colon'])
     assert.equal(flat(name, { dots: 160, weight: 900 }).length, 2, name)
 })
+test('square dots stay rectangles, also when they are taller than wide', () => {
+  for (const weight of [200, 330, 535, 900])
+    for (const patch of [{ flare: 60 }, { flare: -50 }, { stemCut: 30, terminal: 60 }, { serif: 80 }])
+      for (const width of [75, 125])
+        for (const name of ['uni0307.ss01', 'uni0308.ss01', 'period.ss01'])
+          for (const dot of flat(name, { weight, width, ...patch })) {
+            const [x0, y0, x1, y1] = bounds([dot])
+            const full = ink([dot]) / ((x1 - x0) * (y1 - y0))
+            assert(full > 0.99, name + JSON.stringify({ weight, width, ...patch }))
+          }
+})
 test('a kit covers every weight, so browsers add no fake bold', async () => {
   const { data } = await build({ ...initial, name: 'Harbor Test', weight: 535 }, 'kit')
   assert.match(strFromU8(unzipSync(data)['font.css']), /font-weight: 100 900;/)
