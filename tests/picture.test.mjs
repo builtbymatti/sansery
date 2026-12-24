@@ -84,3 +84,10 @@ test('wrong choices are named', () => {
   assert.throws(() => picture(studio, initial, { layout: 'grid' }), /Layouts are word, letter, compare/)
   assert.throws(() => picture(studio, initial, { shape: 'tall' }), /Shapes are wide, square/)
 })
+test('one letter comes with its other case, not twice', () => {
+  const of = (text) => picture(studio, initial, { text, layout: 'letter' })
+  assert.equal(of('R'), of('Rr'))
+  assert.equal(of('g'), of('Gg'))
+  // A figure and ß have none, so they stay alone.
+  for (const alone of ['4', 'ß']) assert(!/NaN|Infinity/.test(of(alone)))
+})

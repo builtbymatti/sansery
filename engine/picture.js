@@ -76,6 +76,11 @@ export function picture(studio, design, options = {}) {
     throw Error('Layouts are ' + Object.keys(layouts).join(', ') + '.')
   if (!Object.hasOwn(shapes, shape)) throw Error('Shapes are ' + Object.keys(shapes).join(', ') + '.')
   const words = drawable(studio, design, text) || design.name
+  /** Next to one large letter, the same letter again says nothing. Its other case does. */
+  const pair = () => {
+    const both = words.toUpperCase() + words.toLowerCase()
+    return [...words].length > 1 || [...both].length !== 2 || both[0] === both[1] ? words : both
+  }
   const { width = widths[shape] } = options
   const [W, H] = shapes[shape],
     margin = 56,
@@ -270,7 +275,7 @@ export function picture(studio, design, options = {}) {
     const [x, long, high] = square
       ? [margin, wide, ground - (y1 - y0) * k - 44 - margin]
       : [beside, rest, ground - margin - (near ? 74 : 120)]
-    const fit = filled(design, words, long, high * (square ? 0.5 : 0.52), 3)
+    const fit = filled(design, pair(), long, high * (square ? 0.5 : 0.52), 3)
     const head = fit.lines.map((line) => {
       const [, low, , top] = extent(design, line)
       return { line, k: fit.k, top: top * fit.k, tall: (top - low) * fit.k }
