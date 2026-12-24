@@ -480,8 +480,13 @@ export class Studio {
           low = mark[1] + parts[i].y,
           center = (mark[0] + mark[2]) / 2 + parts[i].x
         const above = low > flat[3] * 0.72 || low > s.xh * 0.86
-        const lift = above ? this.lift(base.name, settingsFor(design, base.name), s, flat[3]) : 0
+        let lift = above ? this.lift(base.name, settingsFor(design, base.name), s, flat[3]) : 0
         const now = drawn.contours.length ? bounds(drawn.contours) : flat
+        if (above && p.dots > 100 && DOTS.test(parts[i].name)) {
+          // At least half of the white between a dot and its letter stays.
+          const low = bounds(this.draw(parts[i].name, design).contours)[1] + parts[i].y + lift
+          lift += Math.max(0, (mark[1] + parts[i].y - flat[3]) / 2 - (low - now[3]))
+        }
         const factor = (now[2] - now[0]) / Math.max(1, flat[2] - flat[0])
         // The accent leans on its own, measured from where it was drawn.
         const tilt = lean * ((now[1] + now[3]) / 2 - parts[i].y)

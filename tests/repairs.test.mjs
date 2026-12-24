@@ -221,6 +221,24 @@ const pieces = (name, patch) => {
   const areas = flat(name, patch).map(area)
   return [areas.filter((a) => a < -30).length, areas.filter((a) => a > 30).length].join(' ')
 }
+test('large dots leave white above i, j and letters with an umlaut', () => {
+  for (const weight of [300, 535, 800, 900])
+    for (const more of [{}, { width: 75 }, { slant: 12 }, { xHeight: 60 }]) {
+      const white = (name, dots) => {
+        const boxes = flat(name, { ...more, weight, dots }).map((c) => bounds([c]))
+        const top = Math.max(...boxes.map((b) => b[3]))
+        const [above, below] = [
+          boxes.filter((b) => b[3] > top - 40),
+          boxes.filter((b) => b[3] <= top - 40),
+        ]
+        return Math.min(...above.map((b) => b[1])) - Math.max(...below.map((b) => b[3]))
+      }
+      for (const name of ['i', 'j', 'adieresis', 'udieresis', 'Odieresis']) {
+        const kept = white(name, 160) / white(name, 100)
+        assert(kept > 0.45, `${name} at ${weight} ${JSON.stringify(more)} keeps ${kept.toFixed(2)}`)
+      }
+    }
+})
 test('square letters keep their arches on the stem, in every weight and grade', () => {
   for (const weight of [200, 400, 535, 700])
     for (const grade of [-40, -20, 0])
