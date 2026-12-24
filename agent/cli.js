@@ -45,9 +45,10 @@ async function build(source, options) {
     }
   }
   const design = read(from)
+  const posing = options.layout || options.before || options.square || options.light
   const { folder, files } = await save(
     design,
-    options.format,
+    options.format ?? (posing ? 'picture' : undefined),
     {
       italics: options.italics,
       text: options.text,

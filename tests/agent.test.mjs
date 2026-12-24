@@ -109,7 +109,6 @@ test('an agent designs, looks, corrects and exports', () =>
     const width = (image) => image.readUInt32BE(16)
     const poster = await call('export_typeface', {
       design: moved.link,
-      format: 'picture',
       text: 'Meridian',
       picture: { before: toLine(initial), shape: 'square' },
     })
@@ -130,6 +129,7 @@ test('an agent designs, looks, corrects and exports', () =>
     // Mistakes come back as words the agent can act on.
     for (const [name, args, words] of [
       ['proof_typeface', { design: 'the last one' }, /no Sansery design/],
+      ['export_typeface', { design: link, format: 'kit', picture: { light: true } }, /format picture/],
       ['inspect_letter', { design: link, letter: '漢' }, /no letter/],
       [
         'design_typeface',

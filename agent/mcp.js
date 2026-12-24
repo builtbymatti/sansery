@@ -428,7 +428,12 @@ tool(
   'Build the font files on this computer, in a new folder inside ~/Sansery or the folder in SANSERY_OUT. Returns the folder and its files. kit is one cut with TTF, WOFF2, CSS and specimen. family makes several weights from the same design, with italics if wanted. svg draws `text` as vector outlines. picture is a poster of the typeface to post or send, with `text` large. Look at it before you hand it over.',
   {
     design: given,
-    format: z.enum(formats).optional().describe('kit, or family if there are styles or italics.'),
+    format: z
+      .enum(formats)
+      .optional()
+      .describe(
+        'Without it: kit, family if there are styles or italics, picture if there are settings for one.',
+      ),
     styles: z
       .array(z.preprocess(String, z.enum(Object.keys(weights))))
       .optional()
@@ -451,13 +456,17 @@ tool(
       })
       .optional(),
   },
-  async ({ design, format, styles, italics, text: line, picture: { before, ...look } = {} }) => {
+  async ({ design, format, styles, italics, text: line, picture: look }) => {
     const d = readDesign(design)
+    // Settings for a picture are a request for one.
+    if (look) format ??= 'picture'
+    if (look && format !== 'picture')
+      throw Error(`The settings in picture only work with the format picture, not with ${format}.`)
     const options = {
       italics,
       text: line,
       ...(styles?.length && { styles: styles.map(cut) }),
-      ...(format === 'picture' && { ...look, before: before && readDesign(before) }),
+      ...(look && { ...look, before: look.before && readDesign(look.before) }),
     }
     // A family can be fine in one weight and closed up in the next.
     const family = format ? format === 'family' : styles?.length || italics
