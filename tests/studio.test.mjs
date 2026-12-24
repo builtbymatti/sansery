@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseDesign, initial, designs, withLocks, blend, controls, vary } from '../engine/design.js'
+import { parseDesign, initial, designs, withLocks, blend, controls } from '../engine/design.js'
+import { vary } from '../engine/random.js'
 import { build, engine } from '../engine/node.js'
 import { writeFont } from '../engine/font.js'
 import { settingsFor } from '../engine/outline.js'

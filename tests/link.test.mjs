@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { brief, readDesign, toLine } from '../engine/link.js'
-import { controls, designs, initial, parseDesign, vary } from '../engine/design.js'
+import { controls, designs, initial, parseDesign } from '../engine/design.js'
+import { vary } from '../engine/random.js'
 
 const canal = parseDesign({
   ...initial,

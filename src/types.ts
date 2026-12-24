@@ -59,11 +59,6 @@ export const toLine = links.toLine as unknown as (d: Design) => string
 export const brief = links.brief as unknown as (d: Design) => Partial<Design>
 export const mix = engine.blend as unknown as (a: Look, b: Look, t: number, whole?: boolean) => Look
 export const withLocks = engine.withLocks as unknown as (d: Design, changes: object) => Design
-export const vary = engine.vary as unknown as (
-  d: Design,
-  amount: number,
-  random?: () => number,
-) => Design
 export const lookOf = engine.look as unknown as (d: Design) => Look
 export const initial = parse(engine.initial)
 export const { normalizeName, slug } = engine as any as {

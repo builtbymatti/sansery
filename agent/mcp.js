@@ -8,6 +8,7 @@ import { check, findings, uses } from '../engine/check.js'
 import { members } from '../engine/files.js'
 import { charmap } from '../engine/font.js'
 import { linePath, pathData } from '../engine/text.js'
+import { relatives } from '../engine/random.js'
 import { settingsFor, stem } from '../engine/outline.js'
 import { brief, readDesign } from '../engine/link.js'
 import { editor, keep, link, version } from './editor.js'
@@ -23,7 +24,6 @@ import {
   initial,
   needs,
   parseDesign,
-  vary,
   weights,
   withLocks,
 } from '../engine/design.js'
@@ -270,7 +270,7 @@ function comparison(studio, d, { findings, size }, repaired) {
 }
 tool(
   'explore_typeface',
-  'Make relatives of a design and show them side by side in one numbered PNG. Pick one and continue from it. The same seed gives the same set. Locked attributes stay.',
+  'Make relatives of a design and show them side by side in one numbered PNG. Each one goes in a direction of its own and passes the check for mistakes. Serifs and stencil cuts only appear if the design has them, so set them first if you want them. Pick one and continue from it. The same seed gives the same set. Locked attributes stay.',
   {
     design: given,
     amount: z
@@ -278,7 +278,7 @@ tool(
       .min(0.05)
       .max(1)
       .default(0.45)
-      .describe('0.05 is nearly the same, 1 is anything goes.'),
+      .describe('0.05 is nearly the same, 1 is far away.'),
     count: z.int().min(1).max(9).default(6),
     seed: z.int().min(0).default(1),
     sample: z.string().trim().min(1).max(16).default('Rag'),
@@ -293,7 +293,7 @@ tool(
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
-    const list = Array.from({ length: count }, () => parseDesign(vary(d, amount, random)))
+    const list = Array.from(relatives(studio, d, amount, count, random), parseDesign)
     const columns = count === 4 ? 2 : Math.min(3, count),
       rows = Math.ceil(count / columns),
       marks = digits(studio)

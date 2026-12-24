@@ -16,7 +16,7 @@ To let an agent use this folder instead of the package, give it the command `nod
 
 | Path                 | What it is                                                                        |
 | -------------------- | --------------------------------------------------------------------------------- |
-| `engine/design.js`   | The design format: controls, ranges, presets, mixing, variations                  |
+| `engine/design.js`   | The design format: controls, ranges, presets, mixing                              |
 | `engine/link.js`     | A design as one line, for links                                                   |
 | `engine/masters.js`  | Blends the source outlines for weight, width, optical size and italics            |
 | `engine/geometry.js` | Curves: crossings, merging, offsets                                               |
@@ -24,6 +24,7 @@ To let an agent use this folder instead of the package, give it the command `nod
 | `engine/spacing.js`  | Gives letters their room back when feet, flares or tall shapes bring them close   |
 | `engine/font.js`     | Writes the TrueType file: outlines, kerning, features, names                      |
 | `engine/check.js`    | Finds mistakes in a finished design and tries changes that remove them            |
+| `engine/random.js`   | Shuffle and variations: good starting points, moves that belong together          |
 | `engine/files.js`    | Kits, families and licenses                                                       |
 | `agent/`             | What `npx sansery-mcp` runs: MCP server, local editor, build command              |
 | `src/`               | The editor, in plain TypeScript                                                   |

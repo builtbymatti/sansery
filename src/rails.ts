@@ -6,6 +6,7 @@ import { glyphName, sketch, studio } from './live'
 import { railOpen } from './dock'
 import { bounds } from '../engine/geometry.js'
 import { linePath, pathData, setLine } from '../engine/text.js'
+import * as random from '../engine/random.js'
 import {
   clamp,
   initial,
@@ -14,7 +15,6 @@ import {
   parse,
   presets,
   same,
-  vary,
   withLocks,
   type Design,
   type Look,
@@ -256,27 +256,31 @@ const shownWord = () => {
     ? first
     : 'Rag'
 }
+/** A new set takes over tile by tile, because every design gets checked before it shows. */
 function grow() {
   parent = doc.design
-  brood = Array.from({ length: 10 }, () => vary(doc.design, amount / 100))
-  drawVariants()
+  const litter = random.relatives(sketch, parent, amount / 100, 10) as Iterator<Design>,
+    mine: Design[] = (brood = [])
+  const next = () => {
+    const { value, done } = litter.next()
+    if (done) return
+    drawVariant(value, brood.push(value) - 1)
+    setTimeout(() => mine === brood && next())
+  }
+  next()
 }
-function drawVariants() {
-  const text = shownWord()
-  const tiles = $('#litter')
-  tiles.innerHTML = brood
-    .map(
-      (d, i) =>
-        `<button class="preset" data-child="${i}" aria-label="Variation ${i + 1}"><svg class="example" viewBox="0 0 200 180" aria-hidden="true"><path d="${word(d, text, 160, 180)}" transform="translate(20 0)"/></svg></button>`,
+function drawVariant(d: Design, i: number) {
+  if (!all('#litter button')[i])
+    $('#litter').insertAdjacentHTML(
+      'beforeend',
+      `<button class="preset" aria-label="Variation ${i + 1}"><svg class="example" viewBox="0 0 200 180" aria-hidden="true"><path transform="translate(20 0)"/></svg></button>`,
     )
-    .join('')
-  for (const b of all('[data-child]')) {
-    const child = brood[+b.dataset.child!]
-    b.onclick = () => {
-      change(withLocks(doc.design, lookOf(child)))
-      grow()
-      $('#variants').scrollTo({ left: 0, behavior: calm.matches ? 'instant' : 'smooth' })
-    }
+  const tile = all('#litter button')[i]
+  $('path', tile).setAttribute('d', word(d, shownWord(), 160, 180))
+  tile.onclick = () => {
+    change(withLocks(doc.design, lookOf(d)))
+    grow()
+    $('#variants').scrollTo({ left: 0, behavior: calm.matches ? 'instant' : 'smooth' })
   }
 }
 function openVariants() {
@@ -303,15 +307,11 @@ function openVariants() {
     on('#again', grow)
   }
   if (!parent || !same(lookOf(parent), lookOf(doc.design))) grow()
-  else drawVariants()
+  else brood.forEach(drawVariant)
 }
 
-/** Shuffle: a blend of two presets with a few surprises on top. */
-export function surprise() {
-  const pick = () => presets[Math.floor(Math.random() * presets.length)].values
-  const base = mix(pick(), pick(), 0.2 + Math.random() * 0.6)
-  change(withLocks(doc.design, lookOf(vary(full({ ...base, mono: 0 }), 0.3))))
-}
+/** Shuffle: a good design with a twist, never one that is broken. */
+export const surprise = () => change(random.surprise(studio, doc.design) as Design)
 
 export const railHandlers = {
   options: () => {},
