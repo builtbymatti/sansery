@@ -15,6 +15,7 @@ import json
 from array import array
 from pathlib import Path
 
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables as ot
 
@@ -26,6 +27,21 @@ gid = font.getGlyphID
 tags = [a.axisTag for a in font["fvar"].axes]
 data = array("h")
 regions, lookup = [], {}
+
+# The source draws the GitHub logo for missing characters and for U+F8FF. Fonts made
+# here show an empty box instead and leave U+F8FF out.
+pen = TTGlyphPen(None)
+for box in ([(70, 0), (70, 729), (530, 729), (530, 0)], [(130, 60), (470, 60), (470, 669), (130, 669)]):
+    pen.moveTo(box[0])
+    for point in box[1:]:
+        pen.lineTo(point)
+    pen.closePath()
+missing = pen.glyph()
+missing.recalcBounds(glyf)
+for name in (".notdef", "uniF8FF"):
+    glyf[name], hmtx[name] = missing, (600, 70)
+    gvar.variations[name] = []
+characters = {cp: name for cp, name in font.getBestCmap().items() if cp != 0xF8FF}
 
 
 def region(axes):
@@ -224,7 +240,7 @@ header = dict(
     ],
     regions=regions,
     index=index,
-    cmap={cp: gid(n) for cp, n in sorted(font.getBestCmap().items())},
+    cmap={cp: gid(n) for cp, n in sorted(characters.items())},
     features=features,
     kern=dict(lookups=kern, at=kern_at, regions=used, rows=len(rows)),
     marks=classes,
