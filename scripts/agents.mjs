@@ -118,7 +118,7 @@ ${asks.map((a) => `- ${a.text}`).join('\n')}
 - ${count} controls change the whole typeface at once: ${Object.values(groups).join(', ').toLowerCase()}. Most of them work on a single letter too.
 - 797 glyphs for 568 characters, mostly Latin, with accents and numbers.
 - Every version has a link that opens it in the editor, where anyone who has the link can change it by hand.
-- It saves TTF, WOFF2 and CSS with a test page, a family with italics, or a word as SVG.
+- It saves TTF, WOFF2 and CSS with a test page, a family with italics, a word as SVG, or a picture for sharing.
 - The fonts are under the SIL Open Font License. They can be used commercially.
 
 ## Links

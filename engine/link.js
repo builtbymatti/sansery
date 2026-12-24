@@ -142,5 +142,10 @@ export function readDesign(from, left) {
   const start = from.indexOf('{'),
     end = from.lastIndexOf('}')
   if (start < 0 || end < start) throw SyntaxError('There is no Sansery design in this text.')
-  return settle(JSON.parse(from.slice(start, end + 1)), left)
+  const raw = JSON.parse(from.slice(start, end + 1))
+  // Any other file has settings of its own, often a name among them.
+  const own = Object.keys(raw ?? {}).filter((k) => k in initial)
+  if (!own.length || (own.length === 1 && own[0] === 'name' && Object.keys(raw).length > 1))
+    throw SyntaxError('There is no Sansery design in this text.')
+  return settle(raw, left)
 }

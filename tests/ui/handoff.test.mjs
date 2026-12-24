@@ -134,6 +134,10 @@ local('the agent gets a message, a link or the settings', async (t, address, pas
   assert(!(await page.locator('#dialog').isVisible()))
   await page.click('#export')
   await page.check('input[value="svg"]')
+  // Letters it doesn't have are named, not drawn as placeholders.
+  await page.fill('#vector-text', 'Привет')
+  await page.click('#hand-over')
+  assert.match(await page.textContent('#error'), /no П р и в е т in/)
   await page.fill('#vector-text', "Rock 'n' $(roll)")
   await page.click('#hand-over')
   assert(

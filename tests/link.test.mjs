@@ -103,6 +103,9 @@ test('text without a design is refused', () => {
     'Hello',
     '{"weight":',
     '{"weight":700}',
+    '{"name":"my-app","version":"1.0.0","dependencies":{}}',
+    '{"a":1}',
+    'null {}',
     '#design=%7B%22na',
     '#design=%E0%A4%A',
   ])

@@ -10,7 +10,7 @@ npm run build        # dist/, with the whole editor in dist/Sansery.html
 npm start            # the editor from dist/, like npx sansery-mcp
 ```
 
-To let an agent use this folder instead of the package, give it the command `node` with the path to `agent/cli.js`. Links lead to www.sansery.com. With `SANSERY_EDITOR=local` they open the editor you just built.
+To let an agent use this folder instead of the package, give it the command `node` with the path to `agent/cli.js`. Links lead to www.sansery.com. With `SANSERY_EDITOR=local` they open the editor you just built. An agent that starts `npx -y sansery-mcp` in here gets nothing, because npm takes this folder for the package.
 
 ## Where things are
 
@@ -23,7 +23,9 @@ To let an agent use this folder instead of the package, give it the command `nod
 | `engine/outline.js`  | Turns a design into outlines, step by step                                        |
 | `engine/font.js`     | Writes the TrueType file: outlines, kerning, features, names                      |
 | `engine/files.js`    | Kits, families and licenses                                                       |
+| `engine/picture.js`  | The posters of a typeface, for the editor and for agents                          |
 | `agent/`             | What `npx sansery-mcp` runs: MCP server, local editor, build command              |
+| `guide/`             | What `read_guide` tells agents about taste. Its links are tested                  |
 | `src/`               | The editor, in plain TypeScript                                                   |
 | `site/`              | The front page. Its headline runs on the same engine                              |
 | `scripts/`           | Builds the single file, the website, the logo files, the page fonts, the pictures |
@@ -39,7 +41,7 @@ To add a control, describe it in `design.js`, use it in `outline.js` and give it
 ```sh
 npm test                          # engine, font files, links, MCP server, build command
 npx playwright install chromium   # once, for the next two
-npm run test:ui                   # every control, view and export of the editor, 15 screen sizes
+npm run test:ui                   # every control, view and export of the editor, 17 screen sizes
 npm run build:site && npm run test:site
 npm run test:stress               # random designs against every glyph
 npm run test:font                 # reads the fonts with fontTools and HarfBuzz, needs uv

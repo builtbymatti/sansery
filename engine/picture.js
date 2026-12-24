@@ -47,12 +47,16 @@ export function drawable(studio, design, text) {
     .trim()
     .replace(/\s+/g, ' ')
 }
-/** Says which letters of a text it has no drawing for, or nothing if it has them all. */
-export function lacking(studio, design, text) {
+/** The letters of a text this typeface has no drawing for. */
+export function missing(studio, design, text) {
   const map = charmap(studio.m, design.features)
-  const list = Array.from(new Set(text.normalize('NFC'))).filter(
+  return Array.from(new Set(text.normalize('NFC'))).filter(
     (ch) => ch.trim() && !map.has(ch.codePointAt(0)),
   )
+}
+/** The same as a sentence, or nothing if it has them all. */
+export function lacking(studio, design, text) {
+  const list = missing(studio, design, text)
   if (list.length)
     return `There is no ${list.slice(0, 8).join(' ')} in this typeface. It has Latin letters with accents, numbers, punctuation and arrows.`
 }

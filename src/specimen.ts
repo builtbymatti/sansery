@@ -5,6 +5,7 @@ import { change, commit, doc, onPaint, repaint, save } from './model'
 import { glyphName, LiveFont, studio } from './live'
 import { setLine } from '../engine/text.js'
 import { bounds } from '../engine/geometry.js'
+import { missing } from '../engine/picture.js'
 import { clamp, controls, type Design } from './types'
 
 export const samples = [
@@ -35,23 +36,30 @@ const text = () => sample().textContent ?? ''
 function counter() {
   const i = samples.indexOf(text())
   if (i >= 0) current = i
-  $('#counter').textContent = i >= 0 ? 'Type your own' : 'Your text'
+  // Letters of other scripts come from another font, and no control reaches them.
+  const others = missing(studio, doc.design, text())
+  if (others.length > 4) others.splice(3, Infinity, '…')
+  $('#counter').textContent = others.length
+    ? 'Not in this typeface: ' + others.join(' ')
+    : i >= 0
+      ? 'Type your own'
+      : 'Your text'
 }
 function measure(d: Design) {
   const known = text() || 'Type here'
   const line = setLine(studio, d, known)
   let left = 0,
     right = line.width,
-    missing = 0
+    rest = 0
   for (const g of line.glyphs) {
-    if (g.id === 0) missing += 0.62
+    if (g.id === 0) rest += 0.62
     const ink = studio.flatten(g.name, d)
     if (!ink.length) continue
     const b = bounds(ink)
     left = Math.min(left, g.x + b[0])
     right = Math.max(right, g.x + b[2])
   }
-  return { em: line.width / 1000 + missing, over: Math.max(-left, right - line.width) / 1000 }
+  return { em: line.width / 1000 + rest, over: Math.max(-left, right - line.width) / 1000 }
 }
 export function fit(d: Design = doc.shown) {
   if (!width || !height || !visible()) return
