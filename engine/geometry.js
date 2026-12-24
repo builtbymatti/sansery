@@ -623,15 +623,26 @@ function pullBack(before, after) {
     const [ax, ay] = heading(before[h], 1),
       [bx, by] = heading(before[i], 0)
     if (ax * bx + ay * by > 0.93) continue
-    const tx = after[i].x0,
+    let tx = after[i].x0,
       ty = after[i].y0
+    // Where the straight side of the corner meets the curve that is left over.
+    const settle = (left, other) => {
+      if (after[other].q) return
+      const [dx, dy] = heading(before[other], 0)
+      const side = line(tx - dx * 200, ty - dy * 200, tx + dx * 200, ty + dy * 200)
+      const hits = intersect(side, after[left]).map(([t, u]) => [Math.abs(t - 0.5), u])
+      if (!hits.length) return
+      ;[tx, ty] = at(after[left], hits.sort((a, b) => a[0] - b[0])[0][1])
+    }
     for (let k = h, guard = 0; after[k].q && guard < 4; guard++) {
       const s = after[k],
         [dx, dy] = heading(before[k], 1)
       const p = (k + n - 1) % n
       if ((tx - s.x0) * dx + (ty - s.y0) * dy < 0.5 && after[p].q && !gone.has(p) && p !== i) {
         gone.add(k)
+        settle(p, i)
         after[p] = { ...after[p], x2: tx, y2: ty }
+        after[i] = after[i].q ? { ...after[i], x0: tx, y0: ty } : line(tx, ty, after[i].x2, after[i].y2)
         k = p
         continue
       }
@@ -645,7 +656,9 @@ function pullBack(before, after) {
       const p = (k + 1) % n
       if ((s.x2 - tx) * dx + (s.y2 - ty) * dy < 0.5 && after[p].q && !gone.has(p) && p !== h) {
         gone.add(k)
+        settle(p, h)
         after[p] = { ...after[p], x0: tx, y0: ty }
+        after[h] = after[h].q ? { ...after[h], x2: tx, y2: ty } : line(after[h].x0, after[h].y0, tx, ty)
         k = p
         continue
       }

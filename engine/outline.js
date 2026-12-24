@@ -81,6 +81,9 @@ const NO_SERIF = new Set([
 const FILLS = { dotlessi: 1, l: 1, I: 1, r: 0.8, uni0237: 0.9, one: 0.8 }
 const DOTS =
   /^(period|colon|semicolon|exclam|question|exclamdown|questiondown|ellipsis|periodcentered|uni0307|uni0308|dotbelowcomb|uni0323|dieresis|dotaccent)/
+// Flat signs that would fade to a hairline while the letters around them stay dark.
+const SIGNS =
+  /^(hyphen|endash|emdash|underscore|minus|plus|equal|notequal|plusminus|multiply|divide|less|greater|lessequal|greaterequal|logicalnot|asciitilde|approxequal|asciicircum|arrow|asterisk)/
 const LETTER = {
   zero: '0',
   one: '1',
@@ -177,12 +180,18 @@ export class Studio {
     const p = settingsFor(design, name)
     const key = signature(p) + JSON.stringify(design.points?.[name] ?? '')
     const old = this.drawn.get(name)
-    if (old?.key === key) return old.glyph
+    // An assembled letter also depends on edits to the letters inside it.
+    if (
+      old?.key === key &&
+      (!old.glyph.base || this.draw(old.glyph.base.name, design) === old.glyph.base)
+    )
+      return old.glyph
     const glyph = this.build(name, p, design)
     this.drawn.set(name, { key, glyph })
     return glyph
   }
-  build(name, p, design) {
+  /** `slim` takes room for slabs out of a letter with a fixed width. */
+  build(name, p, design, slim = 0) {
     const { m } = this,
       id = m.ids.get(name)
     const kind = this.kinds.get(name)
@@ -191,19 +200,23 @@ export class Studio {
     let s = this.space(p.weight, p.width, p.optical, ital)
     // Fit the letter to one fixed width by moving through the drawn widths first.
     let squeeze = 1
+    // The source lets tabular figures drift apart between its drawn sizes.
+    const table = /\.tf/.test(name) ? advanceOf(m, m.ids.get('two.tf'), s.w) : 0
     const natural = advanceOf(m, id, s.w)
-    const goal = natural > 60 && p.mono ? mix(natural, monoWidth(s), p.mono / 100) : natural
-    if (goal !== natural && natural > 0) {
+    const goal =
+      natural > 60 && p.mono ? mix(table || natural, monoWidth(s), p.mono / 100) : table || natural
+    const target = goal - slim
+    if (natural > 60 && p.mono && target !== natural) {
       let lo = 75,
         hi = 125
       for (let i = 0; i < 9; i++) {
         const mid = (lo + hi) / 2
-        if (advanceOf(m, id, this.space(p.weight, mid, p.optical, ital).w) < goal) lo = mid
+        if (advanceOf(m, id, this.space(p.weight, mid, p.optical, ital).w) < target) lo = mid
         else hi = mid
       }
       const drawnWidth = Math.round((lo + hi) / 2)
       s = this.space(p.weight, drawnWidth, p.optical, ital)
-      squeeze = goal / advanceOf(m, id, s.w)
+      squeeze = target / advanceOf(m, id, s.w)
     }
     let g = instance(m, id, s.w)
     // A rotated copy, such as 9 from 6, gets its own points and edits.
@@ -327,7 +340,20 @@ export class Studio {
     ink = this.weigh(ink, p, { T, H, evenX, evenY, kind, slope, name, bottom: 0, top: top + rise })
 
     const strokes = ink.map(toRuns)
-    const ctx = { name, kind, p, T, H, ink, slope, box: bounds(ink), glyph, s, top: top + rise }
+    const ctx = {
+      name,
+      kind,
+      p,
+      T,
+      H,
+      ink,
+      slope,
+      box: bounds(ink),
+      glyph,
+      s,
+      top: top + rise,
+      roots: [],
+    }
     if (p.terminal || p.aperture || p.stemCut || p.roundness) recutEnds(strokes, ctx)
     if (p.flare) flareEnds(strokes, ctx)
     let grown = strokes
@@ -339,13 +365,19 @@ export class Studio {
     }
     let shape = grown.map((c) => c.runs.flat())
     if (p.stencil || p.serif || ctx.fill || p.aperture || p.terminal || p.flare) {
-      if (p.stencil) shape = [...shape, ...bridges(shape, ctx)]
       shape = tidy(unite(shape) ?? shape)
+      if (p.stencil) shape = tidy(bridges(shape, ctx))
     }
     ctx.ink = shape
     let done = finishCorners(shape, ctx)
     done = tidy(unite(done) ?? done)
-    if (p.serif) {
+    if (p.mono && !slim && natural > 60 && (p.serif || p.flare > 0) && done.length) {
+      // Slabs and flares have to fit into the fixed width, or they run into the next letter.
+      const [l1, , r1] = bounds(done),
+        over = r1 - l1 - Math.max(ctx.box[2] - ctx.box[0], goal - 24)
+      if (over > 2) return this.build(name, p, design, (over * p.mono) / 100)
+    }
+    if (p.serif && !table) {
       const [l0, , r0] = ctx.box,
         [l1, , r1] = bounds(done)
       const left = Math.max(0, l0 - l1) * 0.86,
@@ -399,6 +431,8 @@ export class Studio {
     const turned = base.matrix[0] < 0 || base.matrix[3] < 0
     let advance = natural
     const marks = parts.slice(1).every((_, i) => source[i + 1].advance <= 1)
+    // Sides of the letter that already carry an accent. More accents go to the free side.
+    const taken = new Set(parts.slice(1).map((part, i) => extent(source[i + 1])[1] + part.y > 0))
     if (natural > 0 && !turned && marks) {
       advance = drawn.advance + (natural - source[0].advance) * (1 - p.mono / 100)
       const flat = extent(source[0])
@@ -408,11 +442,13 @@ export class Studio {
           low = mark[1] + parts[i].y,
           center = (mark[0] + mark[2]) / 2 + parts[i].x
         const above = low > flat[3] * 0.72 || low > s.xh * 0.86
-        const lift = above ? this.lift(base.name, p, s, flat[3]) : 0
+        const lift = above ? this.lift(base.name, settingsFor(design, base.name), s, flat[3]) : 0
         const now = drawn.contours.length ? bounds(drawn.contours) : flat
         const factor = (now[2] - now[0]) / Math.max(1, flat[2] - flat[0])
-        const target = (now[0] + now[2]) / 2 + (center - middle) * Math.min(1.15, factor)
-        parts[i].x += target - center
+        // The accent leans on its own, measured from where it was drawn.
+        const tilt = lean * ((now[1] + now[3]) / 2 - parts[i].y)
+        const target = (now[0] + now[2]) / 2 - tilt + (center - middle) * Math.min(1.15, factor)
+        parts[i].x += target - center + lift * Math.tan(p.slant * RAD)
         parts[i].y += lift
       }
     } else if (natural > 0 && p.mono) {
@@ -428,8 +464,9 @@ export class Studio {
       kind: this.kinds.get(name),
       advance: Math.max(0, advance),
       parts,
+      base: drawn,
       contours: [],
-      hooks: [],
+      hooks: marks ? drawn.hooks.filter((h) => !h.mark && !taken.has(h.y > 0)) : [],
       caps: [],
       joins: [],
       counters: [],
@@ -495,15 +532,19 @@ export class Studio {
   }
   weigh(ink, p, { T, H, evenX, evenY, kind, slope, name, top }) {
     const mark = kind === 'other' && /comb|^uni03|^period|^colon|^semicolon|^ellipsis/.test(name)
-    const c = mark ? 0 : p.contrast / 100
+    const c = mark ? 0 : (p.contrast / 100) * (p.contrast > 0 && SIGNS.test(name) ? 0.55 : 1)
     const grade = p.grade * 0.32 * clamp(T / 90, 0.35, 1.2)
     // Thin strokes stop at a printable hairline. Reverse contrast borrows from the counters.
     const a = (p.contrast ? p.stress : 0) * RAD,
       ux = -Math.sin(a),
       uy = Math.cos(a)
     const thinnest = c > 0 || grade < 0 ? slimmest(ink, ux, uy, H) : H
+    // Heavy bars leave some white between them, or the openings of e, s and g would close.
+    const room = c < 0 && (OPENS.has(name) || name === 'g') ? slimmest(ink, ux, uy, H * 2.4, true) : H
     const slim =
-      c > 0 ? -c * Math.max(0, thinnest - Math.max(9, H * 0.18)) * 0.5 : -c * Math.min(H * 0.36, 34)
+      c > 0
+        ? -c * Math.max(0, thinnest - Math.max(9, H * 0.18)) * 0.5
+        : -c * Math.min(H * 0.36, 34, room * 0.36)
     const relief = c < 0 ? c * T * 0.17 : 0
     const ex = grade + relief,
       ey = grade + slim
@@ -533,7 +574,7 @@ export class Studio {
       spanX = Math.max(1, before[2] - before[0])
     const flatten = before[3] - before[1] < H * 2.4
     const fix = (x, y) => {
-      const ty = clamp((y - y0) / spread, 0, 1),
+      const ty = clamp((y - y0 + dy) / (spread + 2 * dy), 0, 1),
         tx = clamp((x - y * slope - before[0] + before[1] * slope) / spanX, 0, 1)
       return [x + dx * (1 - 2 * tx), flatten ? y : y + dy * (1 - 2 * ty)]
     }
@@ -559,16 +600,19 @@ function place(contours, { matrix: [a, b, c, d], x, y }) {
     return a * d - b * c < 0 ? reverse(out) : out
   })
 }
-/** Thinnest stroke whose edges face a direction, measured across the ink. */
-function slimmest(ink, ux, uy, H) {
+/** Thinnest stroke whose edges face a direction, measured across the ink, or across the white. */
+function slimmest(ink, ux, uy, H, white = false) {
   let best = H
+  const side = white ? -1 : 1
   for (const contour of ink)
     for (const s of contour) {
       if (Math.hypot(s.x2 - s.x0, s.y2 - s.y0) < 8) continue
       const [dx, dy] = heading(s, 0.5)
       if (Math.abs(dy * ux - dx * uy) < 0.8) continue
       const [x, y] = at(s, 0.5)
-      best = Math.min(best, cast(ink, x + dy * 0.2, y - dx * 0.2, dy, -dx, H * 1.5, 3))
+      const nx = dy * side,
+        ny = -dx * side
+      best = Math.min(best, cast(ink, x + nx * 0.2, y + ny * 0.2, nx, ny, H * 1.5, 3))
     }
   return best
 }
@@ -673,6 +717,10 @@ function square(g, amount) {
 }
 function scaleDots(g, k, T) {
   let start = 0
+  // Two dots side by side move apart as they grow.
+  const all = extent({ count: g.count, xs: g.xs, ys: g.ys }),
+    axis = (all[0] + all[2]) / 2,
+    pair = k > 1 && g.ends.length === 2 && all[2] - all[0] > 1.7 * (all[3] - all[1])
   for (const end of g.ends) {
     let a = Infinity,
       b = Infinity,
@@ -686,9 +734,10 @@ function scaleDots(g, k, T) {
     }
     if (Math.max(c - a, d - b) < T * 2 + 30 && Math.max(c - a, d - b) < 1.7 * Math.min(c - a, d - b)) {
       const cx = (a + c) / 2,
-        cy = Math.abs(b) < 25 ? b : (b + d) / 2
+        cy = Math.abs(b) < 25 ? b : (b + d) / 2,
+        away = pair ? Math.sign(cx - axis) * (c - a) * (k - 1) * 0.35 : 0
       for (let i = start; i <= end; i++) {
-        g.xs[i] = cx + (g.xs[i] - cx) * k
+        g.xs[i] = cx + away + (g.xs[i] - cx) * k
         g.ys[i] = cy + (g.ys[i] - cy) * k
       }
     }
@@ -905,7 +954,8 @@ const half = (a) => {
 function recutEnds(strokes, ctx) {
   const { p, T, name, kind } = ctx
   const opens = OPENS.has(name)
-  if (name === 'R' && !p.roundness) return
+  // The leg of R bends right up to its foot, which stands on the baseline and stays there.
+  if (name === 'R') return
   for (const contour of strokes)
     for (const e of ends(contour, ctx)) {
       if (e.type === 'curve') {
@@ -1123,6 +1173,7 @@ function addSerifs(strokes, ctx) {
         const br = Math.min(curve, len * 0.94, Math.max(0, side * 0.45 - down))
         if (side < down + 4) return null
         const root = pointAlong(path, atEnd ? side - down : down)
+        ctx.roots.push(root)
         const high = pointAlong(path, atEnd ? side - down - br : down + br)
         return { len, down, br, root, high, x, y, ex, ey, drop, tilt }
       }
@@ -1212,33 +1263,63 @@ function wedge(runs, i, ctx) {
     y: s.y0,
   }
 }
-/** Gaps through every counter. Counterclockwise boxes subtract from the ink. */
+/**
+ * Gaps through every counter. Each one cuts the stroke around its counter, so the tail of g, the
+ * slash of % and the figure in a circle stay whole.
+ */
 function bridges(shape, { p, T, slope }) {
-  const all = bounds(shape),
-    out = []
+  const boxOf = new Map(shape.map((c) => [c, bounds([c])]))
+  const solids = shape.filter((c) => area(c) <= 0),
+    holes = new Map(solids.map((c) => [c, []]))
   for (const c of shape) {
     if (area(c) <= 0) continue
-    const b = bounds([c]),
-      w = b[2] - b[0],
-      h = b[3] - b[1]
-    if (w < 12 || h < 12) continue
-    const gap = Math.min((p.stencil / 100) * (T * 0.7 + 26), w * 0.82) / 2
-    const mid = (b[1] + b[3]) / 2,
-      cx = (b[0] + b[2]) / 2
-    const x = (y, d) => cx + (y - mid) * slope + d
-    const y0 = all[1] - 20,
-      y1 = all[3] + 20
-    if (out.some((o) => Math.abs(o.cx - cx) < 24)) continue
-    const box = polygon([
-      [x(y0, -gap), y0],
-      [x(y0, gap), y0],
-      [x(y1, gap), y1],
-      [x(y1, -gap), y1],
-    ])
-    box.cx = cx
-    out.push(box)
+    const [l, b, r, t] = boxOf.get(c)
+    const around = solids
+      .filter((o) => {
+        const q = boxOf.get(o)
+        return q[0] <= l && q[1] <= b && q[2] >= r && q[3] >= t
+      })
+      .sort((a, b) => area(b) - area(a))[0]
+    if (around) holes.get(around).push(c)
   }
-  return out
+  return solids.flatMap((solid) => {
+    const mine = holes.get(solid),
+      group = [solid, ...mine],
+      all = boxOf.get(solid)
+    const cuts = []
+    for (const c of mine) {
+      const b = boxOf.get(c),
+        w = b[2] - b[0]
+      if (w < 12 || b[3] - b[1] < 12) continue
+      const cx = (b[0] + b[2]) / 2,
+        gap = Math.min((p.stencil / 100) * (T * 0.7 + 26), w * 0.82) / 2
+      // Counters above each other share one straight cut.
+      const same = cuts.find((o) => Math.abs(o.cx - cx) < 24 + gap * 2)
+      if (!same) cuts.push({ cx, b, gap })
+      else if (Math.abs(same.cx - cx) >= 24) same.cx = (same.cx + cx) / 2
+    }
+    if (!cuts.length) return group
+    // Where the stroke beyond the edge of a counter ends.
+    const beyond = (cx, y, dy) => {
+      const from = y - dy * 2,
+        near = cast(group, cx, from, 0, dy, 2000)
+      return from + dy * (cast(group, cx, from, 0, dy, 2000, near + 1) + 12)
+    }
+    const boxes = cuts.map(({ cx, b, gap }) => {
+      const mid = (b[1] + b[3]) / 2,
+        tail = all[1] < -60 && b[1] > -20
+      const y0 = Math.max(all[1] - 20, cuts.length > 1 || tail ? beyond(cx, b[1], -1) : -Infinity),
+        y1 = Math.min(all[3] + 20, cuts.length > 1 ? beyond(cx, b[3], 1) : Infinity)
+      const x = (y, d) => cx + (y - mid) * slope + d
+      return polygon([
+        [x(y0, -gap), y0],
+        [x(y0, gap), y0],
+        [x(y1, gap), y1],
+        [x(y1, -gap), y1],
+      ])
+    })
+    return unite([...group, ...boxes]) ?? group
+  })
 }
 
 /** Radii on convex corners, notches or fillets where strokes meet. */
@@ -1309,7 +1390,8 @@ function finishCorners(shape, ctx) {
         ix /= w
         iy /= w
         glyph.joins.push({ x, y, dx: ix, dy: iy, bend })
-        if (deep) {
+        // A foot is open to both sides, so a notch would only tear it off.
+        if (deep && !ctx.roots.some((q) => Math.hypot(q[0] - x, q[1] - y) < 4)) {
           const opening = Math.PI - bend
           const room = cast(ctx.ink, x + ix * 0.5, y + iy * 0.5, ix, iy, 1500, 2)
           // Tight crotches clog first, so square joins such as the bar of H get less.
