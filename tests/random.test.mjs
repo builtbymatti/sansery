@@ -7,7 +7,11 @@ import { engine } from '../engine/node.js'
 import { apart, relatives, surprise } from '../engine/random.js'
 
 const studio = await engine()
-const seeded = (state) => () => (state = (state * 48271) % 2147483647) / 2147483647
+const seeded = (seed) => {
+  // Neighboring seeds have to start far apart.
+  let state = seed * 7919 + 17
+  return () => (state = (state * 48271) % 2147483647) / 2147483647
+}
 const preset = (label) => parseDesign({ ...initial, ...designs.find((d) => d.label === label).values })
 const starts = [initial, ...['Text', 'Display', 'Pill', 'Slab', 'Crate'].map(preset)]
 

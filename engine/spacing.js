@@ -1,8 +1,9 @@
 /**
  * Keeps letters apart. The kerning of the source only knows the shapes of the source. Serifs, flares,
  * a taller x-height or a tilt change where two letters come close. So every pair is measured again and
- * gets back the room it had before, up to a limit. Pairs that still have their room stay as they are,
- * and the Spacing control and edits by hand always count on top.
+ * gets back the room it had before, up to a limit. Tight spacing takes its share from pairs that have
+ * room, not from those that would touch. Pairs that still have their room stay as they are, and edits
+ * by hand always count on top.
  */
 import { fromPoints } from './geometry.js'
 import { advanceOf, instance } from './masters.js'
@@ -12,6 +13,11 @@ const STEP = 16,
   BANDS = 96
 /** Room that a pair can ask back. Beyond it, letters are far enough apart either way. */
 const PLENTY = 40
+/** The least white between two letters, and beside a point or comma, as a share of the white in nn. */
+const SLIVER = 0.2,
+  POINT = 0.45
+/** Below this, tighter spacing closes every pair, for people who want their letters to touch. */
+const TIGHTEST = -28
 /** Differences nobody sees. Leaving them out keeps the kerning table small. */
 const TRIFLE = 2
 /** Strokes above each other need less room the further apart they are. */
@@ -146,9 +152,7 @@ export function spacer(studio, d, kern) {
     studio.place = place
     studio.before = []
   }
-  // Feet that point at each other need more air than two strokes that pass.
-  const least = 10 + Math.min(d.serif, 60) * 0.3,
-    share = 1 - d.mono / 100,
+  const share = 1 - d.mono / 100,
     half = d.spacing / 2,
     before = studio.before,
     now = [],
@@ -164,6 +168,7 @@ export function spacer(studio, d, kern) {
       const own = d.glyphs?.[name.split('.')[0]] ?? {}
       s = sides(studio.flatten(name, d), glyph.advance, half + (own.left ?? 0), half + (own.right ?? 0))
       s.other = other
+      s.point = other && /^(period|comma|colon|semicolon)(\.|$)/.test(name)
       studio.sides.set(glyph, s)
     }
     return s
@@ -179,30 +184,42 @@ export function spacer(studio, d, kern) {
       parts.slice(1).every((part) => studio.kinds.get(part.name) === 'other')
     return (roots[id] = accented ? root(m.ids.get(parts[0].name)) : id)
   }
+  const n = m.ids.get('n'),
+    rhythm = meet(was(n), was(n)),
+    tighter = Math.max(TIGHTEST, Math.min(0, d.spacing))
+  const floor = (part) => Math.max(12, part * (rhythm + tighter)) - tighter
+  // Feet that point at each other need more air than two strokes that pass.
+  const least = Math.max(10 + Math.min(d.serif, 60) * 0.3, floor(SLIVER)),
+    beside = Math.max(least, floor(POINT)),
+    plenty = Math.max(PLENTY, beside)
   const plain = (a, b) => {
     const left = seen(a),
       right = seen(b)
-    if (!left || !right || left.tight + right.least >= PLENTY + 200 || (left.other && right.other))
+    if (!left || !right || left.tight + right.least >= plenty + 200 || (left.other && right.other))
       return 0
     const k = kern(a, b),
       gap = meet(left, right) + k
-    if (gap >= PLENTY) return 0
+    if (gap >= plenty) return 0
     // A few heavy or slanted pairs touch in the source already. They get the least room too.
-    const room = Math.max(least, Math.min(PLENTY, meet(was(a), was(b)) + k))
+    const room = Math.max(
+      left.point || right.point ? beside : least,
+      Math.min(PLENTY, meet(was(a), was(b)) + k),
+    )
     return Math.max(0, room - gap - TRIFLE) * share
   }
-  /** The dots of i and j are accents as well, and they meet each other all the time. */
+  /** The dots of i and j are accents as well, but they meet a neighbor all the time. */
   const dotted = (id) => /^[ij](\.|$)/.test(m.glyphs[id]) && root(id) !== id
   const room = (a, b, add = plain(root(a), root(b))) => {
-    const dots = dotted(a) && dotted(b)
-    if ((root(a) === a) === (root(b) === b) && !dots) return add
+    const dots = dotted(a) || dotted(b)
+    if ((root(a) === a) === (root(b) === b) && !(dotted(a) && dotted(b))) return add
     const left = seen(a),
       right = seen(b)
     if (!left || !right || left.tight + right.least >= least + 200) return add
     const k = kern(a, b),
       gap = meet(left, right) + k + add
     if (gap >= least) return add
-    const goal = dots ? least : Math.min(least, meet(was(a), was(b)) + k)
+    // Other accents keep the room that the source gave them, whatever the spacing.
+    const goal = dots ? least : Math.min(least, meet(was(a), was(b)) + k - tighter)
     return add + Math.max(0, goal - gap - TRIFLE) * share
   }
   return { near: (id) => !!seen(id), root, dotted, plain, room }

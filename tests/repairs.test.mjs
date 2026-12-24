@@ -72,10 +72,28 @@ test('serifs, flares and tall letters do not run into their neighbors', () => {
     assert(gap > 3, `${label}: ${pair} is ${gap.toFixed(1)} apart`)
   }
 })
-test('spacing by hand counts in full, also between slabs', () => {
+test('wider spacing and pairs by hand count in full, also between slabs', () => {
   const width = (patch) => setLine(studio, { ...plain, serif: 60, ...patch }, 'kx').width
-  assert(Math.abs(width({ spacing: -40 }) - width({}) + 80) < 0.5)
+  assert(Math.abs(width({ spacing: 40 }) - width({}) - 80) < 0.5)
   assert(Math.abs(width({ pairs: { 'k x': -30 } }) - width({}) + 30) < 0.5)
+})
+test('tight spacing takes nothing from pairs that have nothing to give', () => {
+  const close = 'Ti Fi Yi Tj rt ry ky kx xx fy ff tt ft vy KA XX rf 5. e. t. k. r,'.split(' ')
+  for (const patch of [
+    {},
+    { weight: 850 },
+    { weight: 850, optical: 100 },
+    { weight: 300 },
+    { slant: 12 },
+  ]) {
+    const [gap, pair] = tightest({ ...initial, ...patch }, close)
+    assert(gap > 7, `${pair} ${gap} ${JSON.stringify(patch)}`)
+  }
+  // Far below that, letters may overlap. Somebody asked for it.
+  assert(tightest({ ...initial, spacing: -80 }, ['rt'])[0] < 0)
+  // Pairs with room get exactly the spacing that was set.
+  const nn = (spacing) => setLine(studio, { ...plain, spacing }, 'nn').width
+  assert(Math.abs(nn(0) - nn(-20) - 40) < 0.01)
 })
 test('accented letters are as wide as the plain ones', () => {
   for (const patch of [{ weight: 400, optical: 100 }, { weight: 900, optical: 100 }, { width: 125 }])
@@ -132,6 +150,18 @@ test('slabs stay inside a fixed width', () => {
 test('ink traps leave the feet alone', () => {
   const feet = flat('I', { serif: 60 })
   assert(Math.abs(ink(flat('I', { serif: 60, traps: 100 })) - ink(feet)) < 1)
+})
+test('low ink traps only cut tight joins, so T, H and e stay clean by default', () => {
+  const cut = (name, traps, more) =>
+    Math.abs(ink(flat(name, { ...more, traps })) - ink(flat(name, { ...more, traps: 0 })))
+  for (const more of [{}, { weight: 850 }, { width: 75 }, { slant: 12 }, { squareness: 80 }]) {
+    for (const name of ['T', 'H', 'E', 'e', 't']) {
+      assert(cut(name, initial.traps, more) < 5, name + ' has barbs with ' + JSON.stringify(more))
+      assert(cut(name, 40, more) > 40, name + ' never gets its cuts')
+    }
+    for (const name of ['n', 'd', 'a'])
+      assert(cut(name, initial.traps, more) > 15, name + ' lost its cuts')
+  }
 })
 test('v, w and y have feet on both sides, and points have none', () => {
   const width = (name, serif) => box(name, { serif })[2] - box(name, { serif })[0]
