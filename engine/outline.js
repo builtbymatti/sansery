@@ -1501,12 +1501,15 @@ function finishCorners(shape, ctx) {
         ix /= w
         iy /= w
         glyph.joins.push({ x, y, dx: ix, dy: iy, bend })
+        const opening = Math.PI - bend
+        // Tight crotches clog first. A shallow notch in an open join, such as those of T and e, looks
+        // like a slip of the pen, so these only get theirs once the cuts are large enough to look meant.
+        const wide = clamp((opening / RAD - 57) / 6, 0, 1),
+          share = 1 - wide * (1 - clamp((p.traps - 28) / 12, 0, 1))
         // A foot is open to both sides, so a notch would only tear it off.
-        if (deep && !ctx.roots.some((q) => Math.hypot(q[0] - x, q[1] - y) < 4)) {
-          const opening = Math.PI - bend
+        if (deep && share && !ctx.roots.some((q) => Math.hypot(q[0] - x, q[1] - y) < 4)) {
           const room = cast(ctx.ink, x + ix * 0.5, y + iy * 0.5, ix, iy, 1500, 2)
-          // Tight crotches clog first, so square joins such as the bar of H get less.
-          const d = Math.min(deep * mix(1.2, 0.5, clamp(opening / 2, 0, 1)), room * 0.34)
+          const d = Math.min(share * deep * mix(1.2, 0.5, clamp(opening / 2, 0, 1)), room * 0.34)
           return {
             kind: 'trap',
             a: 0,

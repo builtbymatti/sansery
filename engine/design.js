@@ -194,7 +194,7 @@ export const controls = {
       26,
       '%',
       'Cuts in tight corners',
-      'Notches keep tight joins open. They were made for printing ink, now they are a look.',
+      'Notches keep tight joins open, and from 30 on they cut into square joins too. They were made for printing ink, now they are a look.',
     ],
     trapWidth: ['Trap width', 0, 100, 35, '%', 'How wide cuts open', 'Narrow slits or broad wedges.'],
     trapShape: [
