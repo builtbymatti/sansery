@@ -1,8 +1,9 @@
 /** Between the agent and the editor: links in, messages out, and the way back to earlier work. */
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { ui } from './browser.mjs'
 import { serve } from '../../scripts/serve.mjs'
-import { readDesign, toLine } from '../../engine/link.js'
+import { publicEditor, readDesign, toLine } from '../../engine/link.js'
 import { initial, parseDesign } from '../../engine/design.js'
 
 const canal = parseDesign({
@@ -51,8 +52,12 @@ local('a link opens the design, and the work before it stays within reach', asyn
   await page.goto(address + '#design=' + encodeURIComponent(JSON.stringify(spoke)))
   await page.reload()
   await named(page, 'Spoke')
-  await page.evaluate(() => (location.hash = 'name=Broken&weight=heavy'))
-  await page.waitForFunction(() => /damaged/.test(document.querySelector('#toast').textContent))
+  // A link without a readable design changes nothing and stays in the address.
+  await page.evaluate(() => (location.hash = 'design=%7B%22na'))
+  await page.waitForSelector('#dialog[open]')
+  assert.match(await t.text('#dialog'), /cannot be read.*Spoke is still open/s)
+  assert.match(page.url(), /#design=%7B%22na$/)
+  await page.keyboard.press('Escape')
   assert.equal(await t.text('#name'), 'Spoke')
   // The menu keeps what was replaced.
   await page.click('#project')
@@ -105,10 +110,12 @@ local('the agent gets a message, a link or the settings', async (t, address, pas
   }
   const message = await copy('message')
   assert.deepEqual(readDesign(message), canal)
-  assert(message.includes(address + '#' + toLine(canal)))
+  // Nobody else could open the address of this computer.
+  assert(message.includes('\n' + publicEditor + '#' + toLine(canal) + '\n'))
   assert.match(message, /export_typeface .* format "kit"/)
   assert.match(message, /npx -y sansery-mcp build "<link>"\n$/)
-  assert.equal(await copy('link'), address + '#' + toLine(canal))
+  assert.equal(await copy('link'), publicEditor + '#' + toLine(canal))
+  assert.match(await t.text('#toast'), /for anyone/)
   const settings = JSON.parse(await copy('settings'))
   assert.equal(settings.weight, 700)
   assert(!('width' in settings))
@@ -140,6 +147,79 @@ local('the agent gets a message, a link or the settings', async (t, address, pas
   await page.click('#hand')
   await page.click('#hand-link')
   assert.match(await page.inputValue('#by-hand'), /#name=Canal\+Two&/)
+})
+
+local('a link from a newer version opens without the parts nobody here knows', async (t) => {
+  const { page, context } = t
+  await page.evaluate((line) => (location.hash = line), toLine(canal) + '&shape=4&width=999')
+  await named(page, 'Canal Sans')
+  assert.deepEqual(await t.saved(), { ...canal, width: 125 })
+  assert.match(await t.text('#dialog'), /Canal Sans is open.*shape, Width/s)
+  await t.shot('newer')
+  // The public editor is always the newest one, and it gets the whole link.
+  await context.route('https://www.sansery.com/**', (route) => route.fulfill({ body: 'the new one' }))
+  const next = context.waitForEvent('page')
+  await page.click('#submit')
+  const tab = await next
+  await tab.waitForLoadState()
+  assert.equal(tab.url(), publicEditor + '#' + toLine(canal) + '&shape=4&width=999')
+})
+
+local('an editor somebody hosts keeps its own address', async (t) => {
+  const { page, context } = t
+  const body = await readFile('dist/Sansery.html', 'utf8')
+  await context.route('https://type.example/**', (route) =>
+    route.fulfill({ body, contentType: 'text/html' }),
+  )
+  await page.goto('https://type.example/fonts/?from=mail#' + toLine(canal))
+  await named(page, 'Canal Sans')
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => (window.copied = text)
+  })
+  await page.click('#hand')
+  await page.click('#hand-link')
+  assert.equal(await page.evaluate('copied'), 'https://type.example/fonts/#' + toLine(canal))
+})
+
+local('work in another tab, earlier versions and presets stay within reach', async (t, address) => {
+  const { page, context } = t
+  const go = async (tab, design) => {
+    await tab.evaluate((line) => (location.hash = line), toLine(design))
+    await named(tab, design.name)
+  }
+  await go(page, canal)
+  const other = await context.newPage()
+  await other.goto(address + '#' + toLine(spoke))
+  await named(other, 'Spoke')
+  // Both tabs save in one place. The one that saves last does not wipe out the other.
+  await t.number('weight', 710)
+  await page.click('#project')
+  assert.match(await t.text('#recent'), /Spoke/)
+  await page.keyboard.press('Escape')
+  for (const weight of [500, 600, 650, 660]) await go(page, { ...canal, weight })
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('sansery.recent')))
+  assert.deepEqual(
+    kept.map((r) => r.design.name + ' ' + r.design.weight),
+    ['Canal Sans 650', 'Canal Sans 600', 'Canal Sans 500', 'Spoke 535'],
+  )
+  // Presets from both tabs, and a damaged one between them.
+  const preset = async (tab, name) => {
+    await tab.click('[data-rail="shelf"]')
+    await tab.click('#save-preset')
+    await tab.fill('#entry', name)
+    await tab.click('#submit')
+  }
+  await preset(page, 'One')
+  await preset(other, 'Two')
+  await page.evaluate(() => {
+    const list = JSON.parse(localStorage.getItem('sansery.presets'))
+    list.splice(1, 0, null)
+    localStorage.setItem('sansery.presets', JSON.stringify(list))
+  })
+  await page.reload()
+  await page.click('[data-rail="shelf"]')
+  const shelf = await page.locator('#shelf .preset').allTextContents()
+  assert.deepEqual(shelf.slice(-2), ['One', 'Two'])
 })
 
 ui('changed values are listed and go back with one click', async (t) => {

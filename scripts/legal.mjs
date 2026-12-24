@@ -153,13 +153,13 @@ const privacy = (o) => {
       [
         'Links to designs',
         p(
-          'A link to a design holds the whole design in the part after the # sign. Browsers do not send that part to the server. Whoever gets the link can open the design.',
+          'A link to a design holds the whole design in the part after the # sign. Browsers do not send that part to the server. Whoever gets the link can open the design. The links from your agent lead to the editor on this site too. If you open one, the same applies as for any other page.',
         ),
       ],
       [
         'Links zu Entwürfen',
         p(
-          'Ein Link zu einem Entwurf enthält den ganzen Entwurf in dem Teil nach dem #-Zeichen. Browser senden diesen Teil nicht an den Server. Wer den Link bekommt, kann den Entwurf öffnen.',
+          'Ein Link zu einem Entwurf enthält den ganzen Entwurf in dem Teil nach dem #-Zeichen. Browser senden diesen Teil nicht an den Server. Wer den Link bekommt, kann den Entwurf öffnen. Auch die Links Ihres Agenten führen zum Editor auf dieser Website. Wenn Sie einen öffnen, gilt dasselbe wie beim Aufruf jeder anderen Seite.',
         ),
       ],
     ],
@@ -183,13 +183,13 @@ const privacy = (o) => {
       [
         'GitHub and npm',
         p(
-          'The site links to GitHub and npm. They receive data only once you open such a link or run the npx command, which downloads Sansery from npm. After that it runs on your own computer and sends me nothing.',
+          'The site links to GitHub and npm. They receive data only once you open such a link or run the npx command, which downloads Sansery from npm. After that it runs on your own computer and sends me nothing on its own.',
         ),
       ],
       [
         'GitHub und npm',
         p(
-          'Die Website verlinkt auf GitHub und npm. Diese Dienste erhalten erst dann Daten, wenn Sie einen solchen Link öffnen oder den npx-Befehl ausführen, der Sansery von npm lädt. Danach läuft Sansery auf Ihrem eigenen Computer und sendet mir nichts.',
+          'Die Website verlinkt auf GitHub und npm. Diese Dienste erhalten erst dann Daten, wenn Sie einen solchen Link öffnen oder den npx-Befehl ausführen, der Sansery von npm lädt. Danach läuft Sansery auf Ihrem eigenen Computer und sendet mir von sich aus nichts.',
         ),
       ],
     ],

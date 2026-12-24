@@ -7,17 +7,19 @@ import { glyphName, sketch } from './live'
 import { addPreset, applyLook, everyPreset, setFeature, word } from './rails'
 import { reveal, setValue } from './dock'
 import { closeMenus, dialog, modal } from './modal'
-import { copyMessage } from './handoff'
+import { copyMessage, onThisComputer } from './handoff'
 import {
   alternates,
   groups,
   initial,
   normalizeName,
   parse,
+  publicEditor,
   readDesign,
   slug,
   specs,
   weights,
+  type Design,
 } from './types'
 
 function ask(title: string, value: string, action: string, done: (v: string) => void, more = '') {
@@ -54,8 +56,7 @@ export function drawRecent() {
     : ''
   for (const b of all('[data-recent]'))
     b.onclick = () => {
-      open(parse(list[+b.dataset.recent!].design))
-      notify(doc.design.name + ' is open', step)
+      arrive(list[+b.dataset.recent!].design)
     }
 }
 export const rename = () =>
@@ -87,11 +88,41 @@ export const saveDesign = () => {
   download(JSON.stringify(doc.design, null, 2) + '\n', slug(doc.design) + '.json', 'application/json')
   notify('Saved to your downloads')
 }
+/** A design from outside: a link, a message from the agent, a file, or an earlier visit. */
+export function arrive(from: string | Design) {
+  const missing: string[] = []
+  open(readDesign(from, missing))
+  if (missing.length) incomplete(missing, String(from))
+  else notify(doc.design.name + ' is open', step)
+}
+export function incomplete(missing: string[], from = '') {
+  const link = from.match(/#(name=[^\s"'<>)\]]+)/)?.[1]
+  // An older editor on this computer, or one in a tab that was open for a while.
+  const current = link && (onThisComputer || performance.now() > 60_000)
+  modal(
+    'Part of this design is missing',
+    `<div class="about"><p>${escape(doc.design.name)} is open, but this editor could not read these parts of it:</p>
+ <p><b>${missing.map((k) => escape(specs[k]?.label ?? k)).join(', ')}</b></p>
+ <p>${current ? 'They may come from a newer version of Sansery, or the link is damaged.' : 'They may be damaged, or come from a newer version of Sansery.'}</p></div>`,
+    current ? (onThisComputer ? 'Open it on www.sansery.com' : 'Load the newest editor') : '',
+    () => {
+      if (onThisComputer) window.open(publicEditor + '#' + link, '_blank', 'noopener')
+      else {
+        history.replaceState(null, '', location.pathname + location.search + '#' + link)
+        location.reload()
+      }
+    },
+  )
+}
+export const unreadable = () =>
+  modal(
+    'This design cannot be read',
+    `<div class="about"><p>The link or text was cut off or changed on the way. Copy all of it again, or ask for a new one.</p><p>${escape(doc.design.name)} is still open.</p></div>`,
+  )
 export async function openFile(file: File) {
   try {
     if (file.size > 2_000_000) throw Error('This file is too large for a design.')
-    open(readDesign(await file.text()))
-    notify(doc.design.name + ' is open', step)
+    arrive(await file.text())
   } catch (err) {
     notify(err instanceof SyntaxError ? 'This is not a Sansery design file.' : (err as Error).message)
   }
@@ -117,7 +148,7 @@ export function editText() {
 export function about() {
   modal(
     'Sansery',
-    `<div class="about"><p>A workshop for sans serifs that runs on your own machine. Nothing you draw leaves it.</p>
+    `<div class="about"><p>A workshop for sans serifs that runs in your browser. What you draw stays there until you copy or export it.</p>
  <p>Write in the canvas, then drag the pictures on the cards. Each picture is a live cut of the letter part it changes. Open a letter to change it alone, down to single points.</p>
  <p>The outlines start from <a href="https://github.com/github/mona-sans" target="_blank" rel="noopener">Mona Sans</a> by GitHub and Degarism. Fonts you export stay under the <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL Open Font License 1.1</a>: use them anywhere, also commercially, just not under the name Mona.</p>
  <p>Agents can design here too. <code>npx -y sansery-mcp</code> gives them the same controls as an MCP server.</p></div>`,

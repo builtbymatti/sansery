@@ -2,10 +2,13 @@
 import { $, escape, notify } from './dom'
 import { modal } from './modal'
 import { doc } from './model'
-import { brief, toLine, type Design } from './types'
+import { brief, publicEditor, toLine, type Design } from './types'
 
 export type Order = { format?: string; styles?: number[]; italics?: boolean; text?: string }
-export const linkTo = (d: Design) => location.href.split('#')[0] + '#' + toLine(d)
+/** Nobody else can open an address on this computer, so from here links lead to the public editor. */
+export const onThisComputer = /^(localhost|127\.0\.0\.1|\[::1\]|)$/.test(location.hostname)
+export const linkTo = (d: Design) =>
+  (onThisComputer ? publicEditor : location.origin + location.pathname) + '#' + toLine(d)
 
 /** The order repeats what was chosen in the export dialog, for agents with and without the tools. */
 export function message(d: Design, { format = 'kit', styles = [], italics, text = '' }: Order = {}) {
@@ -42,12 +45,6 @@ async function copy(text: string, done: string) {
 }
 export const copyMessage = (d = doc.design, order?: Order) =>
   copy(message(d, order), 'Copied. Paste it to your agent and it builds the font.')
-export const copyLink = () =>
-  copy(
-    linkTo(doc.design),
-    /^(localhost|127\.0\.0\.1|)$/.test(location.hostname)
-      ? 'Link copied. It opens on this computer.'
-      : 'Link copied. It opens this design for anyone.',
-  )
+export const copyLink = () => copy(linkTo(doc.design), 'Link copied. It opens this design for anyone.')
 export const copySettings = () =>
   copy(JSON.stringify(brief(doc.design), null, 2) + '\n', 'Settings copied as JSON')

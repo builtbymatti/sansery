@@ -7,8 +7,8 @@ import { engine } from '../engine/node.js'
 import { charmap } from '../engine/font.js'
 import { linePath, pathData } from '../engine/text.js'
 import { settingsFor, stem } from '../engine/outline.js'
-import { brief, readDesign } from '../engine/link.js'
-import { editor, keep, link, version } from './editor.js'
+import { brief, newer, readDesign } from '../engine/link.js'
+import { keep, link, local, version } from './editor.js'
 import { save } from './files.js'
 import {
   alternates,
@@ -88,7 +88,11 @@ function tool(name, description, inputSchema, run, readOnlyHint = true) {
       try {
         return { content: await run(args) }
       } catch (e) {
-        return { isError: true, content: [text({ message: e.message })] }
+        // Every other tool needs a complete design. This one can start from a part of it.
+        const next = e.message.endsWith(newer)
+          ? 'Pass the link to design_typeface as base. It opens what is readable and names the rest. A restart loads the newest version of Sansery.'
+          : undefined
+        return { isError: true, content: [text({ message: e.message, next })] }
       }
     },
   )
@@ -146,7 +150,8 @@ tool(
   },
   async ({ base, preset, mix, changes = {} }) => {
     if (preset && mix) throw Error('Choose a preset or a mix.')
-    const seed = base ? readDesign(base) : parseDesign(initial)
+    const missing = []
+    const seed = base ? readDesign(base, missing) : parseDesign(initial)
     const look = preset
       ? byLabel(preset)
       : mix
@@ -157,7 +162,16 @@ tool(
       ...withLocks(seed, { ...look, ...rest }),
       locks: locks ?? seed.locks,
     })
-    return [text({ link: await link(design), design })]
+    return [
+      text({
+        link: await link(design),
+        design,
+        ...(missing.length && {
+          missing,
+          note: 'This version of Sansery could not read these parts of the base. Tell the person.',
+        }),
+      }),
+    ]
   },
 )
 tool(
@@ -320,5 +334,5 @@ tool(
 )
 // Links from earlier conversations open again as soon as the agent is back.
 keep().unref()
-editor()
+local()
 await server.connect(new StdioServerTransport())

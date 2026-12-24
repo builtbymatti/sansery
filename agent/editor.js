@@ -1,8 +1,11 @@
-/** Serves the editor on this computer, so a link can open it with a design inside. */
+/**
+ * Where links lead. By default that is the public editor, so anybody can open them. The same editor
+ * also runs on this computer, for work without a network and for links from earlier versions.
+ */
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
-import { toLine } from '../engine/link.js'
+import { publicEditor, toLine } from '../engine/link.js'
 
 export const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const page = new URL('../dist/Sansery.html', import.meta.url)
@@ -60,14 +63,18 @@ async function look() {
   }
   return `http://localhost:${port}/`
 }
-/** Address of an editor that answers right now. */
-export function editor() {
-  const elsewhere = process.env.SANSERY_EDITOR
-  if (elsewhere) return Promise.resolve(elsewhere.split('#')[0])
+/** Address of the editor on this computer. */
+export function local() {
   if (port) return Promise.resolve(`http://localhost:${port}/`)
   return (looking ??= look().finally(() => (looking = null)))
+}
+/** SANSERY_EDITOR is `local`, or the address of an editor somebody hosts. */
+export async function editor() {
+  const wanted = process.env.SANSERY_EDITOR?.trim()
+  if (!wanted) return publicEditor
+  return wanted.toLowerCase() === 'local' ? local() : wanted.split('#')[0]
 }
 export const ready = () => existsSync(page)
 export const link = async (design) => (await editor()) + '#' + toLine(design)
 /** Takes over when the agent that served the editor stops. */
-export const keep = () => setInterval(() => port || editor(), 4000)
+export const keep = () => setInterval(() => port || local(), 4000)

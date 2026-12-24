@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { readDesign, toLine } from '../engine/link.js'
+import { publicEditor, readDesign, toLine } from '../engine/link.js'
 import { initial, parseDesign } from '../engine/design.js'
 
 const cli = new URL('../agent/cli.js', import.meta.url).pathname
@@ -55,6 +55,7 @@ test('an agent designs, looks, corrects and exports', () =>
       changes: { name: 'Meridian', traps: 95, width: 105, features: ['ss06', 'ss07', 'ss01'] },
     })
     assert.deepEqual([design.name, design.traps, design.width], ['Meridian', 95, 105])
+    assert.equal(link, publicEditor + '#' + toLine(design), 'anybody can open it')
     assert.deepEqual(readDesign(link), design)
 
     const proof = await call('proof_typeface', { design: link, sample: 'Meridian' })
@@ -97,6 +98,16 @@ test('an agent designs, looks, corrects and exports', () =>
     assert.equal(vector.folder, join(out, 'Meridian-2'), 'the first folder is left alone')
     assert.match(await readFile(join(vector.folder, vector.files[0]), 'utf8'), /^<svg .*<path d="M/)
 
+    // A link from a newer version. Only one tool goes on without the missing part, and it says so.
+    const later = link + '&shape=4'
+    const { isError, content } = await ask('proof_typeface', { design: later })
+    assert(isError)
+    assert.match(content[0].text, /shape.*newer version.*design_typeface/)
+    const rest = await call('design_typeface', { base: later })
+    assert.deepEqual(rest.missing, ['shape'])
+    assert.equal(rest.link, link)
+    assert(!('missing' in (await call('design_typeface', { base: link }))))
+
     // Mistakes come back as words the agent can act on.
     for (const [name, args, words] of [
       ['proof_typeface', { design: 'the last one' }, /no Sansery design/],
@@ -113,7 +124,8 @@ test('an agent designs, looks, corrects and exports', () =>
     }
   }))
 
-test('links open for as long as an agent is there', async () => {
+const local = { SANSERY_EDITOR: 'local' }
+test('links to this computer open for as long as an agent is there', async () => {
   let link
   await agent(async (first) => {
     link = (await first.call('design_typeface', { preset: 'Pill' })).link
@@ -136,9 +148,22 @@ test('links open for as long as an agent is there', async () => {
         )
       }
       if (new URL(link).port === '7267') assert(ok, 'the link still opens')
-    })
-  })
+    }, local)
+  }, local)
 })
+test('old links to this computer open without the setting too', () =>
+  agent(async () => {
+    const end = Date.now() + 9000
+    let ok = false
+    while (!ok && Date.now() < end) {
+      ok = await fetch('http://localhost:7267/').then(
+        (r) => r.ok,
+        () => false,
+      )
+      if (!ok) await new Promise((r) => setTimeout(r, 200))
+    }
+    assert(ok)
+  }))
 test('the address of the editor can be another one', () =>
   agent(
     async ({ call }) => {
@@ -168,7 +193,7 @@ test('one command builds a font from a link', async () => {
       ).stderr,
       words,
     )
-  const link = 'http://localhost:7267/#' + toLine(canal)
+  const link = publicEditor + '#' + toLine(canal)
   try {
     assert.equal((await run('--version')).stdout.trim(), version)
     assert.match((await run('--help')).stdout, /npx sansery-mcp build "<link>"/)
@@ -185,6 +210,7 @@ test('one command builds a font from a link', async () => {
     await run('build', link, '--format', 'ttf', '--out', here)
     await refused(/in quotes/, 'build')
     await refused(/no Sansery design/, 'build', 'http://localhost:7267/')
+    await refused(/newer version of Sansery.*sansery-mcp@latest/s, 'build', link + '&shape=4')
     await refused(/no command "biuld"/, 'biuld', link)
     await refused(/Unknown option/, 'build', link, '--wieghts', '400')
     await refused(/./, 'build', link, '--format', 'docx')

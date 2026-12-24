@@ -68,7 +68,7 @@ export const tools = [
 /** The file behind the link. It installs and then leaves the person alone. */
 export const install = `# Install Sansery
 
-Sansery gives you tools to draw sans serif fonts and save them as font files. It is an MCP server that runs on the user's own computer, together with an editor that opens in the browser. It is 100% free and open source (MIT). There is no account and no key.
+Sansery gives you tools to draw sans serif fonts and save them as font files. It is an MCP server that runs on the user's own computer. Every design has a link that opens in the editor on www.sansery.com. The design is in the part after \`#\`, which browsers don't send to the server. Sansery is 100% free and open source (MIT). There is no account and no key.
 
 ## Add it
 

@@ -8,6 +8,10 @@
  */
 import { controls, initial, parseDesign } from './design.js'
 
+/** Where links lead, so that anybody can open them. */
+export const publicEditor = 'https://www.sansery.com/editor/'
+/** Added to errors about links, as the reason is outside of this text. */
+export const newer = 'The link is damaged or comes from a newer version of Sansery.'
 const lists = ['features', 'locks']
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 /** Only what differs from the defaults, as an object. */
@@ -27,13 +31,69 @@ export function toLine(design) {
   for (const [pair, v] of Object.entries(design.pairs)) out.push(pair + '=' + v)
   return out.join('&').replaceAll(' ', '+')
 }
-function fromLine(line) {
-  const design = {}
-  /** Letter names come from outside, so they never touch a normal object. */
+const record = (v) => v && typeof v === 'object' && !Array.isArray(v)
+/**
+ * Versions differ from computer to computer, and links get cut off on the way. With a list in `left`
+ * the rest of the design still opens, and the list names what this version could not read.
+ * Without one, a design has to be complete.
+ */
+function settle(raw, left) {
+  if (!left) return parseDesign(raw)
+  try {
+    return parseDesign(raw)
+  } catch (e) {
+    if (!record(raw) || !raw.name) throw e
+  }
+  const out = {}
+  const fits = (part) => {
+    try {
+      return !!parseDesign({ name: 'A', ...part })
+    } catch {
+      return false
+    }
+  }
+  const take = (label, part) => fits(part) || (left.push(label), false)
+  const plain = String(raw.name)
+    .normalize('NFD')
+    .replace(/[^a-zA-Z0-9 -]/g, '')
+    .slice(0, 40)
+  out.name = take('name', { name: raw.name })
+    ? raw.name
+    : fits({ name: plain })
+      ? plain
+      : 'Untitled Sans'
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === 'name') continue
+    if (lists.includes(key) && Array.isArray(value)) {
+      const list = (out[key] = [])
+      for (const one of value) if (take(String(one), { [key]: [...list, one] })) list.push(one)
+    } else if ((key === 'glyphs' || key === 'points') && record(value)) {
+      out[key] = {}
+      for (const [letter, edits] of Object.entries(value))
+        for (const [what, v] of Object.entries(edits ?? {}))
+          if (
+            take(`${key === 'points' ? 'point ' : ''}${what} of ${letter}`, {
+              [key]: { [letter]: { [what]: v } },
+            })
+          )
+            (out[key][letter] ??= {})[what] = v
+    } else if (key === 'pairs' && record(value)) {
+      out.pairs = {}
+      for (const [pair, v] of Object.entries(value))
+        if (take(pair, { pairs: { [pair]: v } })) out.pairs[pair] = v
+    } else if (take(key, { [key]: value })) out[key] = value
+    // A value beyond the range becomes the nearest one there is.
+    else if (Object.hasOwn(controls, key) && Number.isFinite(value))
+      out[key] = Math.round(Math.min(controls[key].max, Math.max(controls[key].min, value)))
+  }
+  return parseDesign(out)
+}
+function fromLine(line, left) {
+  /** Names come from outside, so they never touch a normal object. */
+  const design = Object.create(null)
   const inside = (part, letter) =>
     ((design[part] ??= Object.create(null))[letter] ??= Object.create(null))
-  for (const part of line.replaceAll('&amp;', '&').split('&')) {
-    if (!part) continue
+  const take = (part) => {
     const at = part.indexOf('='),
       [key, value] = [part.slice(0, at), part.slice(at + 1)].map((s) =>
         decodeURIComponent(s.replaceAll('+', ' ')),
@@ -50,18 +110,37 @@ function fromLine(line) {
     else if (key.includes(' ')) (design.pairs ??= Object.create(null))[key] = number(value)
     else design[key] = number(value)
   }
-  return parseDesign(design)
+  for (const part of line.replaceAll('&amp;', '&').split('&'))
+    try {
+      if (part) take(part)
+    } catch (e) {
+      if (!left) throw e
+      // The name is checked again below, where it gets replaced.
+      if (part.startsWith('name=')) design.name = '?'
+      else left.push(part.split('=')[0])
+    }
+  return settle(design, left)
 }
-/** Reads a design from an object, a link, a line of settings, JSON, or any text that holds one of them. */
-export function readDesign(from) {
-  if (typeof from !== 'string') return parseDesign(from)
+/**
+ * Reads a design from an object, a link, a line of settings, JSON, or any text that holds one of them.
+ * Pass an array as `left` to open what is readable. It then names what is missing, so say it.
+ */
+export function readDesign(from, left) {
+  if (typeof from !== 'string') return settle(from, left)
   // Links looked like this before December 2026.
-  const old = from.match(/#design=([^\s"'<>)\]]+)/)
-  if (old) return parseDesign(JSON.parse(decodeURIComponent(old[1])))
-  const line = from.match(/(?:^|[#\s"'`(<])(name=[^\s"'`<>)\]]+)/)
-  if (line) return fromLine(line[1].replace(/[.,;:!?]+$/, ''))
+  const old = from.match(/#design=([^\s"'<>)\]]+)/),
+    line = from.match(/(?:^|[#\s"'`(<])(name=[^\s"'`<>)\]]+)/)
+  if (old || line)
+    try {
+      return old
+        ? settle(JSON.parse(decodeURIComponent(old[1])), left)
+        : fromLine(line[1].replace(/[.,;:!?]+$/, ''), left)
+    } catch (e) {
+      if (e instanceof SyntaxError || e instanceof URIError) throw Error(newer)
+      throw Error(e.message.replace(/\.?$/, '. ') + newer)
+    }
   const start = from.indexOf('{'),
     end = from.lastIndexOf('}')
   if (start < 0 || end < start) throw SyntaxError('There is no Sansery design in this text.')
-  return parseDesign(JSON.parse(from.slice(start, end + 1)))
+  return settle(JSON.parse(from.slice(start, end + 1)), left)
 }

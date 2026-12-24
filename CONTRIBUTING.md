@@ -10,7 +10,7 @@ npm run build        # dist/, with the whole editor in dist/Sansery.html
 npm start            # the editor from dist/, like npx sansery-mcp
 ```
 
-To let an agent use this folder instead of the package, give it the command `node` with the path to `agent/cli.js`.
+To let an agent use this folder instead of the package, give it the command `node` with the path to `agent/cli.js`. Links lead to www.sansery.com. With `SANSERY_EDITOR=local` they open the editor you just built.
 
 ## Where things are
 

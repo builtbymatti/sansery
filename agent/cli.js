@@ -2,7 +2,7 @@
 /** npx sansery-mcp: an MCP server for agents, the editor for people, and a build command for both. */
 import { spawn } from 'node:child_process'
 import { parseArgs, styleText } from 'node:util'
-import { editor, keep, ready, version } from './editor.js'
+import { keep, local, ready, version } from './editor.js'
 
 const help = `Sansery ${version}
 
@@ -20,13 +20,25 @@ As an MCP server
   Claude Code   claude mcp add --scope user sansery -- npx -y sansery-mcp
   Codex         codex mcp add sansery -- npx -y sansery-mcp
   Others        command "npx", arguments "-y" and "sansery-mcp"
+
+Settings, as environment variables
+  SANSERY_OUT      the folder for fonts instead of ~/Sansery
+  SANSERY_EDITOR   where links lead: "local" for the editor on this computer,
+                   or the address of one you host. Without it, www.sansery.com
 `
 async function build(source, options) {
-  const { readDesign } = await import('../engine/link.js')
+  const { newer, readDesign } = await import('../engine/link.js')
   const { save } = await import('./files.js')
   const { readFile } = await import('node:fs/promises')
   if (!source) throw Error('Add the link, in quotes: npx sansery-mcp build "<link>"')
-  const design = readDesign(source.endsWith('.json') ? await readFile(source, 'utf8') : source)
+  const from = source.endsWith('.json') ? await readFile(source, 'utf8') : source
+  let design
+  try {
+    design = readDesign(from)
+  } catch (e) {
+    if (!e.message.endsWith(newer)) throw e
+    throw Error(e.message + '\nThe newest one is npx -y sansery-mcp@latest build "<link>"')
+  }
   const { folder, files } = await save(
     design,
     options.format ?? (options.weights || options.italics ? 'family' : 'kit'),
@@ -53,7 +65,7 @@ function show(address) {
 }
 async function open() {
   if (!ready()) throw Error('The editor is not built yet. Run npm run build first.')
-  const address = await editor()
+  const address = await local()
   keep()
   console.log(`
   ${styleText('bold', 'Sansery')} is running at ${styleText('underline', address)}

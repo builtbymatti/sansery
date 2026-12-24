@@ -54,7 +54,8 @@ export const weights = engine.weights as unknown as Record<string, string>
 export const keys = Object.keys(controls)
 export const parse = (value: unknown) => engine.parseDesign(value as any) as unknown as Design
 /** From a link, settings, JSON or a message with one of them inside. */
-export const readDesign = links.readDesign as unknown as (from: string) => Design
+export const readDesign = links.readDesign as unknown as (from: unknown, left?: string[]) => Design
+export const { publicEditor } = links
 export const toLine = links.toLine as unknown as (d: Design) => string
 export const brief = links.brief as unknown as (d: Design) => Partial<Design>
 export const mix = engine.blend as unknown as (a: Look, b: Look, t: number, whole?: boolean) => Look

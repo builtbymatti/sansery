@@ -108,7 +108,7 @@ ${asks.map((a) => `- ${a.text}`).join('\n')}
 
 - ${count} controls change the whole typeface at once: ${Object.values(groups).join(', ').toLowerCase()}. Most of them work on a single letter too.
 - 797 glyphs for 568 characters, mostly Latin, with accents and numbers.
-- Every version has a link that opens it in the editor, where a person can change it by hand.
+- Every version has a link that opens it in the editor, where anyone who has the link can change it by hand.
 - It saves TTF, WOFF2 and CSS with a test page, a family with italics, or a word as SVG.
 - The fonts are under the SIL Open Font License. They can be used commercially.
 
@@ -135,14 +135,14 @@ ${home}editor/ is a font editor for people. It needs a browser with JavaScript. 
 
 ## A link is a design
 
-Everything after \`#\` is the design. You can write such a link without any tool and send it to a person:
+Everything after \`#\` is the design. Browsers don't send that part to the server. You can write such a link without any tool and send it to a person:
 
 \`\`\`text
 ${home}editor/#name=Canal+Sans&weight=700&width=88&traps=80&features=ss05
 \`\`\`
 
 - \`name\` comes first. Spaces are written as \`+\`.
-- Controls you leave out keep their normal value.
+- Controls you leave out keep their normal value. A setting the editor doesn't know is left out, and the editor says so.
 - \`a:weight=30\` changes a control for one letter, as an offset.
 - \`features\` takes a list with commas: ${Object.entries(alternates)
     .map(([k, [, what]]) => `\`${k}\` ${what[0].toLowerCase() + what.slice(1)}`)

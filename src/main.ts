@@ -3,19 +3,7 @@ import { startTips } from './tips'
 import { layout, legal } from './layout'
 import { $, all, calm, hush, input, notify, on } from './dom'
 import { icon } from './icons'
-import {
-  canRedo,
-  canUndo,
-  change,
-  commit,
-  doc,
-  onPaint,
-  onSave,
-  open,
-  repaint,
-  restore,
-  step,
-} from './model'
+import { canRedo, canUndo, change, commit, doc, onPaint, onSave, repaint, restore, step } from './model'
 import { load, packed } from './live'
 import { closeCardMenu, startDock } from './dock'
 import { compare, cycle, selectText, setSample, sizeMenu, startSpecimen } from './specimen'
@@ -25,7 +13,6 @@ import { railHandlers, startRails, surprise } from './rails'
 import * as dialogs from './dialogs'
 import { closeMenus } from './modal'
 import { copyLink, copyMessage, copySettings } from './handoff'
-import { readDesign } from './types'
 
 type View = 'editor' | 'letter' | 'glyphs' | 'text'
 const root = document.documentElement
@@ -35,18 +22,18 @@ let view: View = 'editor'
 function fromLink() {
   if (!location.hash.includes('=')) return
   try {
-    const design = readDesign(location.hash)
-    open(design)
-    notify(design.name + ' is open', step)
+    dialogs.arrive(location.hash)
   } catch {
-    notify('This design link is damaged')
+    // The address stays as it is, so the link is not lost.
+    return dialogs.unreadable()
   }
   history.replaceState(null, '', location.pathname + location.search)
 }
 function start() {
   $('#app').innerHTML = layout
   try {
-    restore()
+    const missing = restore()
+    if (missing.length) dialogs.incomplete(missing)
   } catch {
     notify('The last session could not be restored')
   }
@@ -227,12 +214,10 @@ function start() {
       at = e.target as Element
     if (box.open || at.closest?.('input, textarea') || !/name=|"name"\s*:|#design=/.test(text)) return
     try {
-      const design = readDesign(text)
+      dialogs.arrive(text)
       e.preventDefault()
-      open(design)
-      notify(design.name + ' is open', step)
     } catch {
-      if (!at.closest?.('[contenteditable]')) notify('This design could not be read')
+      if (!at.closest?.('[contenteditable]')) dialogs.unreadable()
     }
   })
 
