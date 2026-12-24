@@ -94,7 +94,27 @@ export function instance(m, id, weights) {
       ys[i] += s * d[q + 1]
     }
   }
+  level(r, xs, ys)
   return { ...r, xs, ys, advance }
+}
+/** Between the masters, bars and stems end up a hair off level. That shows as a step in large letters. */
+function level({ on, ends }, xs, ys) {
+  const rounder = (a, b) => (Math.abs(a - Math.round(a)) <= Math.abs(b - Math.round(b)) ? a : b)
+  let start = 0
+  for (const end of ends) {
+    // Twice around, as two lines in a row share a point.
+    const count = end - start + 1
+    for (let turn = 0; turn < 2 * count; turn++) {
+      const i = start + (turn % count),
+        j = start + ((turn + 1) % count)
+      if (!on[i] || !on[j]) continue
+      const w = Math.abs(xs[i] - xs[j]),
+        h = Math.abs(ys[i] - ys[j])
+      if (w > 60 && h && h < 1.6) ys[i] = ys[j] = rounder(ys[i], ys[j])
+      else if (h > 60 && w && w < 1.6) xs[i] = xs[j] = rounder(xs[i], xs[j])
+    }
+    start = end + 1
+  }
 }
 /** Advance width alone, used to search for the closest drawn width. */
 export function advanceOf(m, id, weights) {

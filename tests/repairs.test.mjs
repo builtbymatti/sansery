@@ -391,3 +391,13 @@ test('the bar of a square zero tilts, so it is no theta', () => {
   assert(bar(20) < 1)
   assert(bar(80) > 25)
 })
+test('bars and stems are level between the masters', () => {
+  for (const patch of [{}, { weight: 310 }, { weight: 640, width: 88 }, { weight: 760, width: 112 }])
+    for (const name of ['e', 'd', 'H', 'E', 'M', 't', 'four', 'trademark']) {
+      const lines = studio.draw(name, { ...initial, traps: 0, ...patch }).contours.flat()
+      for (const s of lines.filter((s) => !s.q)) {
+        const [short, long] = [Math.abs(s.x2 - s.x0), Math.abs(s.y2 - s.y0)].sort((a, b) => a - b)
+        assert(long < 61 || short < 0.01 || short > 1.5, `${name} is off by ${short}`)
+      }
+    }
+})
