@@ -1,6 +1,6 @@
 {
   "name": "sansery-mcp",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Your agent draws a sans serif with you and exports real fonts. An MCP server and a local type editor.",
   "keywords": [
     "mcp",
