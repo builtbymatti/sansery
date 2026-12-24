@@ -14,6 +14,7 @@ import {
   mix,
   parse,
   presets,
+  readDesign,
   same,
   withLocks,
   type Design,
@@ -22,6 +23,19 @@ import {
 } from './types'
 
 export const custom: Preset[] = []
+/** Reads the presets again, as another tab may have changed them. A damaged one does not cost the others. */
+function readCustom() {
+  const kept = read<Preset[] | null>('presets', null)
+  if (!Array.isArray(kept)) return
+  custom.length = 0
+  for (const p of kept)
+    try {
+      const design = readDesign({ ...p.values, name: p.label }, [])
+      custom.push({ label: design.name, values: lookOf(design) })
+    } catch {
+      notify('A saved preset could not be read')
+    }
+}
 export const everyPreset = () => [...presets, ...custom]
 const full = (look: Look) => ({ ...initial, ...look }) as Design
 export const applyLook = (look: Look) => change(withLocks(doc.design, look))
@@ -177,7 +191,9 @@ function drawShelf() {
   }
   for (const node of all('#shelf .tile > .icon')) {
     node.onclick = () => {
-      const [gone] = custom.splice(+node.id.slice(7) - presets.length, 1)
+      const gone = everyPreset()[+node.id.slice(7)]
+      readCustom()
+      custom.splice(0, Infinity, ...custom.filter((p) => p.label !== gone.label))
       store('presets', custom)
       drawShelf()
       mark()
@@ -236,6 +252,7 @@ function mark() {
     )
 }
 export function addPreset(label: string) {
+  readCustom()
   if (everyPreset().some((p) => p.label.toLowerCase() === label.toLowerCase()))
     throw Error('This name is already in use.')
   custom.push({ label, values: lookOf(doc.design) })
@@ -322,14 +339,7 @@ export const railHandlers = {
   variants: openVariants,
 }
 export function startRails() {
-  try {
-    for (const p of read<Preset[]>('presets', [])) {
-      const { name, ...rest } = parse({ name: p.label, ...p.values })
-      custom.push({ label: name, values: lookOf(rest as unknown as Design) })
-    }
-  } catch {
-    notify('Some saved presets could not be read')
-  }
+  readCustom()
   const kept = read<string[]>('corners', [])
   if (Array.isArray(kept) && kept.length === 4)
     corners.splice(0, 4, ...kept.map((l) => byLabel(l).label))

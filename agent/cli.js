@@ -2,7 +2,7 @@
 /** npx sansery-mcp: an MCP server for agents, the editor for people, and a build command for both. */
 import { spawn } from 'node:child_process'
 import { parseArgs, styleText } from 'node:util'
-import { editor, keep, ready, version } from './editor.js'
+import { keep, local, ready, version } from './editor.js'
 
 const help = `Sansery ${version}
 
@@ -10,30 +10,52 @@ npx sansery-mcp                  opens the editor on this computer
 npx sansery-mcp build "<link>"   builds the font files from an editor link or a saved design file
 
 Options for build
-  --format    kit (default), family, ttf, woff2, svg, html or json
+  --format    kit (default), family, ttf, woff2, svg, picture, html or json
   --weights   for a family, such as 400,700
   --italics   adds italics to a family
-  --text      the words for svg
+  --text      the words for svg and picture
+  --layout    for a picture: word (default), letter or compare
+  --before    for a picture: the link of an earlier design, to show both
+  --square    for a picture: as high as wide
+  --light     for a picture: black and white swapped
   --out       folder for the files. Without it they go to a new folder in ~/Sansery
 
 As an MCP server
   Claude Code   claude mcp add --scope user sansery -- npx -y sansery-mcp
   Codex         codex mcp add sansery -- npx -y sansery-mcp
   Others        command "npx", arguments "-y" and "sansery-mcp"
+
+Settings, as environment variables
+  SANSERY_OUT      the folder for fonts instead of ~/Sansery
+  SANSERY_EDITOR   where links lead: "local" for the editor on this computer,
+                   or the address of one you host. Without it, www.sansery.com
 `
 async function build(source, options) {
-  const { readDesign } = await import('../engine/link.js')
-  const { save } = await import('./files.js')
+  const { newer, readDesign } = await import('../engine/link.js')
+  const { cut, save } = await import('./files.js')
   const { readFile } = await import('node:fs/promises')
   if (!source) throw Error('Add the link, in quotes: npx sansery-mcp build "<link>"')
-  const design = readDesign(source.endsWith('.json') ? await readFile(source, 'utf8') : source)
+  const from = source.endsWith('.json') ? await readFile(source, 'utf8') : source
+  const read = (from) => {
+    try {
+      return readDesign(from)
+    } catch (e) {
+      if (!e.message.endsWith(newer)) throw e
+      throw Error(e.message + '\nThe newest one is npx -y sansery-mcp@latest build "<link>"')
+    }
+  }
+  const design = read(from)
   const { folder, files } = await save(
     design,
-    options.format ?? (options.weights || options.italics ? 'family' : 'kit'),
+    options.format,
     {
       italics: options.italics,
       text: options.text,
-      ...(options.weights ? { styles: options.weights.split(',').map(Number) } : {}),
+      ...(options.weights && { styles: options.weights.split(',').map(cut) }),
+      layout: options.layout,
+      shape: options.square ? 'square' : 'wide',
+      light: options.light,
+      before: options.before && read(options.before),
     },
     options.out,
   )
@@ -53,7 +75,7 @@ function show(address) {
 }
 async function open() {
   if (!ready()) throw Error('The editor is not built yet. Run npm run build first.')
-  const address = await editor()
+  const address = await local()
   keep()
   console.log(`
   ${styleText('bold', 'Sansery')} is running at ${styleText('underline', address)}
@@ -75,6 +97,10 @@ try {
       weights: { type: 'string' },
       italics: { type: 'boolean' },
       text: { type: 'string' },
+      layout: { type: 'string' },
+      square: { type: 'boolean' },
+      light: { type: 'boolean' },
+      before: { type: 'string' },
       out: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },

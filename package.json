@@ -25,6 +25,7 @@
     "agent",
     "dist/Sansery.html",
     "engine/*.js",
+    "guide",
     "engine/masters.bin",
     "engine/LICENSE",
     "engine/OFL.txt",

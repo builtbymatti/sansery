@@ -2,7 +2,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { Resvg } from '@resvg/resvg-js'
 import { engine } from '../engine/node.js'
 import { check, findings, uses } from '../engine/check.js'
 import { members } from '../engine/files.js'
@@ -10,9 +9,11 @@ import { charmap } from '../engine/font.js'
 import { linePath, pathData } from '../engine/text.js'
 import { relatives } from '../engine/random.js'
 import { settingsFor, stem } from '../engine/outline.js'
-import { brief, readDesign } from '../engine/link.js'
-import { editor, keep, link, version } from './editor.js'
-import { save } from './files.js'
+import { brief, newer, readDesign } from '../engine/link.js'
+import { layouts, shapes } from '../engine/picture.js'
+import { keep, link, local, version } from './editor.js'
+import { cut, formats, poster, save, toPng, words } from './files.js'
+import { guide, topics } from './guide.js'
 import {
   alternates,
   bearings,
@@ -31,11 +32,13 @@ import {
 const server = new McpServer(
   { name: 'sansery', version },
   {
-    instructions: `Sansery draws sans serif typefaces together with a person.
-1. Call describe_studio once, then design_typeface and proof_typeface. Look at each proof yourself and correct what is off before you show it.
-2. Every design has a link. Send it with each proof, as a clickable link, and say that they can change the typeface by hand there.
-3. "Copy for agent" in the editor gives them a message with a new link. Once they paste it, that link is the current design. Pass it to the tools as it is, never go back to an older one, and leave locked values alone.
-4. When they are happy, export_typeface writes the font files on this computer. If the font is for the project you work in, copy the files there.`,
+    // Some agents only read the first 512 characters, so those have to stand alone.
+    instructions: `Sansery draws sans serif typefaces together with a person. Before the first design call read_guide and describe_studio, once each. Then design_typeface, check_typeface, proof_typeface. Look at every proof yourself and correct what is off before you show it. Send the link of the design with it, as a clickable link: the person can change the typeface by hand there. When they are happy, export_typeface writes the font files on this computer.
+
+- Decide what the brief leaves open and draw. One clear idea per typeface, everything else plain.
+- "Copy for agent" in the editor gives the person a message with a new link. Once they paste it, that link is the current design. Pass it to the tools as it is, never go back to an older one, and leave locked values alone.
+- If the font is for the project you work in, copy the files there. read_guide with the topic project says how.
+- To show the typeface around, export_typeface with the format picture makes a poster of it.`,
   },
 )
 const whole = (spec) => z.int().min(spec.min).max(spec.max)
@@ -73,33 +76,37 @@ const changeable = z.strictObject({
     .optional()
     .describe('Extra kerning by two glyph names. {"A V":-20}'),
 })
+/** In text size the same letters have to work without anybody noticing them. */
+const small = 'Illegal 1lI0O, a quick agreement for 2,480 rooms at €12.60 each. Is this easy to read?'
 /** Designs travel as links, so an agent never has to repeat forty values. */
 const given = z
   .string()
   .describe('The link of the design, from these tools or from the person. A design as JSON works too.')
 const text = (value) => ({ type: 'text', text: JSON.stringify(value) })
-function tool(name, description, inputSchema, run, readOnlyHint = true) {
+/** Strict, so a wrong argument is an answer the agent can act on, not a design without its settings. */
+function tool(name, description, shape, run, readOnlyHint = true) {
   server.registerTool(
     name,
     {
       description,
-      inputSchema,
+      inputSchema: z.strictObject(shape),
       annotations: { readOnlyHint, destructiveHint: false, openWorldHint: false },
     },
     async (args) => {
       try {
         return { content: await run(args) }
       } catch (e) {
-        return { isError: true, content: [text({ message: e.message })] }
+        // Every other tool needs a complete design. This one can start from a part of it.
+        const next = e.message.endsWith(newer)
+          ? 'Pass the link to design_typeface as base. It opens what is readable and names the rest. A restart loads the newest version of Sansery.'
+          : undefined
+        return { isError: true, content: [text({ message: e.message, next })] }
       }
     },
   )
 }
-const png = (svg) => ({
-  type: 'image',
-  mimeType: 'image/png',
-  data: new Resvg(svg, { font: { loadSystemFonts: false } }).render().asPng().toString('base64'),
-})
+const image = (data) => ({ type: 'image', mimeType: 'image/png', data: data.toString('base64') })
+const png = (svg) => image(toPng(svg))
 /** Serious findings in one line each, for tools that were not asked for them. */
 const problems = (studio, d) =>
   findings(studio, d)
@@ -113,8 +120,33 @@ const byLabel = (label) => designs.find((p) => p.label === label).values
 const presetName = z.enum(designs.map((p) => p.label))
 
 tool(
+  'read_guide',
+  'Advice on type design for this studio, tested on its controls. Read brief before the first design. recipes has starting points as links for a software startup, an interface, editorial, sport, friendly, technical and luxury.',
+  {
+    topic: z
+      .enum(Object.keys(topics))
+      .default('brief')
+      .describe(
+        Object.entries(topics)
+          .map(([k, tip]) => `${k}: ${tip}.`)
+          .join(' '),
+      ),
+  },
+  async ({ topic }) => [{ type: 'text', text: await guide(topic) }],
+)
+// Clients that show resources to people get the same pages there.
+for (const [topic, description] of Object.entries(topics))
+  server.registerResource(
+    topic,
+    `sansery://guide/${topic}`,
+    { title: `Sansery guide: ${topic}`, description, mimeType: 'text/markdown' },
+    async ({ href }) => ({
+      contents: [{ uri: href, mimeType: 'text/markdown', text: await guide(topic) }],
+    }),
+  )
+tool(
   'describe_studio',
-  'List every control with its range and meaning, the alternates, presets, characters and the starting design. Call this first.',
+  'List every control with its range and meaning, the alternates, presets, characters and the starting design. Call it once before the first design.',
   {},
   async () => {
     const { m } = await engine()
@@ -146,7 +178,7 @@ tool(
 )
 tool(
   'design_typeface',
-  'Create or edit a design. Start from a preset, a blend of two presets, or an earlier design as base. Then apply changes. Lists and letter edits in changes replace the old ones. Locked attributes of the base stay as they are. Returns the design and its link.',
+  'Create or edit a design. Start from a link in the recipes of read_guide or an earlier design as base, a preset, or a blend of two presets. Then apply changes. Lists and letter edits in changes replace the old ones. Locked attributes of the base stay as they are. Returns the design and its link.',
   {
     base: given.optional(),
     preset: presetName.optional(),
@@ -157,7 +189,8 @@ tool(
   },
   async ({ base, preset, mix, changes = {} }) => {
     if (preset && mix) throw Error('Choose a preset or a mix.')
-    const seed = base ? readDesign(base) : parseDesign(initial)
+    const missing = []
+    const seed = base ? readDesign(base, missing) : parseDesign(initial)
     const look = preset
       ? byLabel(preset)
       : mix
@@ -168,12 +201,21 @@ tool(
       ...withLocks(seed, { ...look, ...rest }),
       locks: locks ?? seed.locks,
     })
-    return [text({ link: await link(design), design })]
+    return [
+      text({
+        link: await link(design),
+        design,
+        ...(missing.length && {
+          missing,
+          note: 'This version of Sansery could not read these parts of the base. Tell the person.',
+        }),
+      }),
+    ]
   },
 )
 tool(
   'proof_typeface',
-  'Render a PNG of a design with your own words, the alphabet and figures. Returns the link to send along with it.',
+  'Render a PNG of a design with your own words, the alphabet, figures and two lines in text size. Returns the link to send along with it.',
   {
     design: given,
     sample: z.string().trim().min(1).max(64).optional(),
@@ -182,12 +224,13 @@ tool(
   async ({ design, sample = 'Signal', light }) => {
     const d = readDesign(design),
       studio = await engine()
-    const row = (words, y, most) => {
-      const { width } = linePath(studio, d, words)
+    const own = await words(d, sample)
+    const row = (line, y, most) => {
+      const { width } = linePath(studio, d, line)
       const k = Math.min(most, 1100 / Math.max(1, width))
-      return `<path d="${linePath(studio, d, words, 600 - (width * k) / 2, y, k).d}"/>`
+      return `<path d="${linePath(studio, d, line, 600 - (width * k) / 2, y, k).d}"/>`
     }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560"><rect width="100%" height="100%" fill="${light ? '#fff' : '#101010'}"/><g fill="${light ? '#101010' : '#fff'}">${row(sample, 236, 0.21)}${row('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 356, 0.05)}${row('abcdefghijklmnopqrstuvwxyz', 424, 0.05)}${row('0123456789 &?!@ “Hand” minimum', 492, 0.05)}</g></svg>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640"><rect width="100%" height="100%" fill="${light ? '#fff' : '#101010'}"/><g fill="${light ? '#101010' : '#fff'}">${row(own, 236, 0.21)}${row('ABCDEFGHIJKLMNOPQRSTUVWXYZ', 356, 0.05)}${row('abcdefghijklmnopqrstuvwxyz', 424, 0.05)}${row('0123456789 &?!@ “Hand” minimum', 492, 0.05)}${row(small, 560, 0.022)}${row(small, 600, 0.015)}</g></svg>`
     return [
       png(svg),
       text({
@@ -382,32 +425,53 @@ function digits(studio) {
 }
 tool(
   'export_typeface',
-  'Build the font files on this computer, in a new folder inside ~/Sansery or the folder in SANSERY_OUT. Returns the folder and its files. kit is one cut with TTF, WOFF2, CSS and specimen. family makes several weights from the same design, with italics if wanted. svg draws `text` as vector outlines.',
+  'Build the font files on this computer, in a new folder inside ~/Sansery or the folder in SANSERY_OUT. Returns the folder and its files. kit is one cut with TTF, WOFF2, CSS and specimen. family makes several weights from the same design, with italics if wanted. svg draws `text` as vector outlines. picture is a poster of the typeface to post or send, with `text` large. Look at it before you hand it over.',
   {
     design: given,
-    format: z.enum(['kit', 'family', 'ttf', 'woff2', 'svg', 'json', 'html']).default('kit'),
+    format: z.enum(formats).optional().describe('kit, or family if there are styles or italics.'),
     styles: z
-      .array(z.enum(Object.keys(weights)))
+      .array(z.preprocess(String, z.enum(Object.keys(weights))))
       .optional()
       .describe('Weights for a family, such as ["400","700"]'),
     italics: z.boolean().optional(),
     text: z.string().max(200).optional(),
+    picture: z
+      .strictObject({
+        layout: z
+          .enum(Object.keys(layouts))
+          .optional()
+          .describe(
+            Object.entries(layouts)
+              .map(([k, tip]) => `${k}: ${tip}.`)
+              .join(' '),
+          ),
+        shape: z.enum(Object.keys(shapes)).optional().describe('wide is 16:9 and the default.'),
+        light: z.boolean().optional().describe('Swaps black and white.'),
+        before: given.optional().describe('The link of the earlier design, for a before and after.'),
+      })
+      .optional(),
   },
-  async ({ design, format, styles, italics, text: words }) => {
+  async ({ design, format, styles, italics, text: line, picture: { before, ...look } = {} }) => {
     const d = readDesign(design)
-    const options = { italics, text: words, ...(styles?.length ? { styles: styles.map(Number) } : {}) }
+    const options = {
+      italics,
+      text: line,
+      ...(styles?.length && { styles: styles.map(cut) }),
+      ...(format === 'picture' && { ...look, before: before && readDesign(before) }),
+    }
     // A family can be fine in one weight and closed up in the next.
-    const cuts =
-      format === 'family' ? members(d, options) : format === 'json' ? [] : [{ design: d, style: '' }]
+    const family = format ? format === 'family' : styles?.length || italics
+    const cuts = family ? members(d, options) : format === 'json' ? [] : [{ design: d, style: '' }]
     const studio = await engine()
     const list = cuts.flatMap(({ design, style }) =>
       problems(studio, design).map((problem) => (style ? `${style}: ${problem}` : problem)),
     )
-    return [text({ ...(await save(d, format, options)), link: await link(d), ...warn(list) })]
+    const done = text({ ...(await save(d, format, options)), link: await link(d), ...warn(list) })
+    return format === 'picture' ? [image(await poster(d, { ...options, width: 1200 })), done] : [done]
   },
   false,
 )
 // Links from earlier conversations open again as soon as the agent is back.
 keep().unref()
-editor()
+local()
 await server.connect(new StdioServerTransport())

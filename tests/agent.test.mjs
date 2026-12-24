@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { readDesign, toLine } from '../engine/link.js'
+import { publicEditor, readDesign, toLine } from '../engine/link.js'
 import { initial, parseDesign } from '../engine/design.js'
+import { tools } from '../site/agents.js'
 
 const cli = new URL('../agent/cli.js', import.meta.url).pathname
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
@@ -46,7 +47,11 @@ test('an agent designs, looks, corrects and exports', () =>
   agent(async ({ client, ask, call, out }) => {
     assert.deepEqual(client.getServerVersion(), { name: 'sansery', version })
     assert.match(client.getInstructions(), /Copy for agent/)
-    assert.equal((await client.listTools()).tools.length, 7)
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    assert.deepEqual(names.sort(), tools.map(([name]) => name).sort())
+    // Claude Code cuts instructions at 2048 characters, Codex reads the first 512.
+    assert(client.getInstructions().length < 2048)
+    assert.match(client.getInstructions().slice(0, 512), /read_guide.*link.*export_typeface/)
     const studio = await call('describe_studio')
     assert.deepEqual(studio.initial, initial)
 
@@ -55,6 +60,7 @@ test('an agent designs, looks, corrects and exports', () =>
       changes: { name: 'Meridian', traps: 95, width: 105, features: ['ss06', 'ss07', 'ss01'] },
     })
     assert.deepEqual([design.name, design.traps, design.width], ['Meridian', 95, 105])
+    assert.equal(link, publicEditor + '#' + toLine(design), 'anybody can open it')
     assert.deepEqual(readDesign(link), design)
 
     const proof = await call('proof_typeface', { design: link, sample: 'Meridian' })
@@ -93,9 +99,33 @@ test('an agent designs, looks, corrects and exports', () =>
     assert.deepEqual(kit.files.sort(), (await readdir(kit.folder, { recursive: true })).sort())
     assert.equal((await readFile(join(kit.folder, 'Meridian.woff2'))).subarray(0, 4).toString(), 'wOF2')
     assert.deepEqual(readDesign(await readFile(join(kit.folder, 'Meridian.json'), 'utf8')), design)
+    // A heading asks for bold. One cut has to answer without the browser making its own.
+    assert.match(await readFile(join(kit.folder, 'font.css'), 'utf8'), /font-weight: 100 900;/)
     const vector = await call('export_typeface', { design: link, format: 'svg', text: 'Hi' })
     assert.equal(vector.folder, join(out, 'Meridian-2'), 'the first folder is left alone')
     assert.match(await readFile(join(vector.folder, vector.files[0]), 'utf8'), /^<svg .*<path d="M/)
+
+    // A poster, large on disk and small in the conversation.
+    const width = (image) => image.readUInt32BE(16)
+    const poster = await call('export_typeface', {
+      design: moved.link,
+      format: 'picture',
+      text: 'Meridian',
+      picture: { before: toLine(initial), shape: 'square' },
+    })
+    isPng(poster.image)
+    const file = await readFile(join(poster.folder, 'Meridian-picture.png'))
+    assert.deepEqual([width(poster.image), width(file)], [1200, 2160])
+
+    // A link from a newer version. Only one tool goes on without the missing part, and it says so.
+    const later = link + '&shape=4'
+    const { isError, content } = await ask('proof_typeface', { design: later })
+    assert(isError)
+    assert.match(content[0].text, /shape.*newer version.*design_typeface/)
+    const rest = await call('design_typeface', { base: later })
+    assert.deepEqual(rest.missing, ['shape'])
+    assert.equal(rest.link, link)
+    assert(!('missing' in (await call('design_typeface', { base: link }))))
 
     // Mistakes come back as words the agent can act on.
     for (const [name, args, words] of [
@@ -113,7 +143,32 @@ test('an agent designs, looks, corrects and exports', () =>
     }
   }))
 
-test('links open for as long as an agent is there', async () => {
+const local = { SANSERY_EDITOR: 'local' }
+test('a wrong call gets an answer instead of the start design', () =>
+  agent(async ({ ask, call }) => {
+    const refused = async (name, args, reason) => {
+      const { isError, content } = await ask(name, args)
+      assert(isError, `${name} ${JSON.stringify(args)}`)
+      assert.match(content[0].text, reason)
+    }
+    await refused('design_typeface', { settings: { weight: 700 } }, /settings/)
+    await refused('design_typeface', { name: 'Canal', weight: 700 }, /name.*weight/)
+    await refused('design_typeface', { changes: { wieght: 700 } }, /wieght/)
+    const design = 'name=Canal'
+    await refused('proof_typeface', { design, text: 'Canal' }, /text/)
+    // Letters it doesn't have are named. They would be drawn as placeholders.
+    await refused('proof_typeface', { design, sample: 'Привет, Zürich' }, /no П р и в е т in/)
+    await refused('export_typeface', { design, format: 'svg', text: 'Ωmega 👋' }, /no Ω 👋 in/)
+    await refused('export_typeface', { design, format: 'ttf', styles: ['400'] }, /family/)
+    // Accents that come as characters of their own are the same letters.
+    await call('proof_typeface', { design, sample: 'Zu\u0308rich' })
+    const { files } = await call('export_typeface', { design, styles: [400, '700'] })
+    assert.deepEqual(files.filter((f) => f.endsWith('.ttf')).sort(), [
+      'ttf/Canal-Bold.ttf',
+      'ttf/Canal-Regular.ttf',
+    ])
+  }))
+test('links to this computer open for as long as an agent is there', async () => {
   let link
   await agent(async (first) => {
     link = (await first.call('design_typeface', { preset: 'Pill' })).link
@@ -136,9 +191,22 @@ test('links open for as long as an agent is there', async () => {
         )
       }
       if (new URL(link).port === '7267') assert(ok, 'the link still opens')
-    })
-  })
+    }, local)
+  }, local)
 })
+test('old links to this computer open without the setting too', () =>
+  agent(async () => {
+    const end = Date.now() + 9000
+    let ok = false
+    while (!ok && Date.now() < end) {
+      ok = await fetch('http://localhost:7267/').then(
+        (r) => r.ok,
+        () => false,
+      )
+      if (!ok) await new Promise((r) => setTimeout(r, 200))
+    }
+    assert(ok)
+  }))
 test('the address of the editor can be another one', () =>
   agent(
     async ({ call }) => {
@@ -168,7 +236,7 @@ test('one command builds a font from a link', async () => {
       ).stderr,
       words,
     )
-  const link = 'http://localhost:7267/#' + toLine(canal)
+  const link = publicEditor + '#' + toLine(canal)
   try {
     assert.equal((await run('--version')).stdout.trim(), version)
     assert.match((await run('--help')).stdout, /npx sansery-mcp build "<link>"/)
@@ -183,12 +251,25 @@ test('one command builds a font from a link', async () => {
     // A named folder gets the new version over the old one.
     await run('build', link, '--format', 'ttf', '--out', here)
     await run('build', link, '--format', 'ttf', '--out', here)
+    await run('build', link, '--format', 'picture', '--light', '--out', here)
+    isPng(await readFile(join(here, 'CanalSans-picture.png')))
     await refused(/in quotes/, 'build')
     await refused(/no Sansery design/, 'build', 'http://localhost:7267/')
+    await refused(/newer version of Sansery.*sansery-mcp@latest/s, 'build', link + '&shape=4')
     await refused(/no command "biuld"/, 'biuld', link)
     await refused(/Unknown option/, 'build', link, '--wieghts', '400')
-    await refused(/./, 'build', link, '--format', 'docx')
-    await refused(/./, 'build', link, '--weights', '123')
+    await refused(/formats are kit, family/, 'build', link, '--format', 'docx')
+    await refused(/Layouts are word/, 'build', link, '--format', 'picture', '--layout', 'grid')
+    await refused(/no weight "123".*400 Regular/, 'build', link, '--weights', '123')
+    await refused(/come as a family/, 'build', link, '--weights', '400', '--format', 'ttf')
+    // Weights by name, and a home folder that no shell has filled in.
+    await promisify(execFile)(process.execPath, [cli, 'build', link, '--weights', 'bold, 900'], {
+      env: { ...process.env, HOME: out, USERPROFILE: out, SANSERY_OUT: '~/Fonts' },
+    })
+    assert.deepEqual((await readdir(join(out, 'Fonts', 'CanalSans', 'ttf'))).sort(), [
+      'CanalSans-Black.ttf',
+      'CanalSans-Bold.ttf',
+    ])
   } finally {
     await rm(out, { recursive: true, force: true })
   }

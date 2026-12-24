@@ -19,19 +19,18 @@ if (operator) {
     mkdirSync('www/' + folder, { recursive: true })
     writeFileSync(`www/${folder}/index.html`, html)
   }
-  // The editor shows its link to them only here, not on people's own computers.
-  writeFileSync(
-    'www/editor/index.html',
-    read('www/editor/index.html').replace(
-      '</head>',
-      `  <meta name="legal" content="../imprint/" />
-    <link rel="canonical" href="${home}editor/" />
+}
+// The editor shows its link to the imprint only here, not on people's own computers.
+writeFileSync(
+  'www/editor/index.html',
+  read('www/editor/index.html').replace(
+    '</head>',
+    `${operator ? '  <meta name="legal" content="../imprint/" />\n  ' : ''}  <link rel="canonical" href="${home}editor/" />
     <link rel="alternate" type="text/markdown" href="${home}editor.md" />
     <script type="application/ld+json">${JSON.stringify(editorSchema)}</script>
   </head>`,
-    ) + '\n',
-  )
-}
+  ) + '\n',
+)
 
 write('www')
 

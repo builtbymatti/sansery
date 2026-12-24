@@ -10,9 +10,9 @@ import { Stage } from './stage'
 import { startWall } from './wall'
 import { startTalk } from './talk'
 import { startSheets } from './sheets'
-import { clients, line, own } from './agents.js'
+import { clients, home, line, own } from './agents.js'
 import { askText, dressAsks, showLink, startAsks } from './asks'
-import { say, startCopying } from './copy'
+import { say, startCopying, startSending } from './copy'
 import { offerTools } from './tools'
 import { logos } from './logos'
 import { cutMark, flip, roll, rolls, spin, startIcons } from './roll'
@@ -23,9 +23,9 @@ const root = document.documentElement
 /* The parts that work without the drawing engine. */
 /** Labels and icons answer the pointer. The large copy buttons also turn once when they come into view. */
 function startLabels() {
-  all('.bar nav a, .source span, .end nav a, .plain span, .take span, .clients button span').forEach(
-    roll,
-  )
+  all(
+    '.bar nav a, .source span, .end nav a, .plain span, .take span, .clients button span, a.copy span',
+  ).forEach(roll)
   startIcons()
   cutMark(true)
   const watch = new IntersectionObserver(
@@ -228,6 +228,7 @@ async function begin() {
     command: () => ({ text: client.command, by: $('#command') }),
     ask: askText,
   })
+  startSending(home)
   startLabels()
   startLines()
   startTheme()

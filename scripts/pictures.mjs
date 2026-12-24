@@ -108,7 +108,7 @@ await Promise.all([
   editor(390, 720, 'dark').then((png) => webp('site/editor-phone.webp', png)),
   ...['dark', 'light'].flatMap((theme) => [
     editor(1440, 900, theme).then((png) => webp(`docs/editor-${theme}.webp`, png)),
-    editor(1180, 420, theme, menu, { x: 0, y: 0, width: 1180, height: 290 }).then((png) =>
+    editor(1180, 503, theme, menu, { x: 0, y: 0, width: 1180, height: 290 }).then((png) =>
       webp(`docs/copy-${theme}.webp`, png),
     ),
     hero(site, theme).then((png) => webp(`docs/hero-${theme}.webp`, png)),

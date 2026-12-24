@@ -209,7 +209,7 @@
       }
     },
     {
-      "src": "/(?!$|editor(/?$|/assets/|/index\\.html$|/NOTICES\\.txt$)|(imprint|privacy|install|contact)/?$|assets/|\\.well-known/agent-skills/|(index|install|editor|sitemap|404)\\.md$|(NOTICES|llms|robots)\\.txt$|sitemap\\.xml$|[\\w-]+\\.(jpg|png|ico|svg|webp)$).*",
+      "src": "/(?!$|editor(/?$|/assets/|/index\\.html$|/NOTICES\\.txt$)|(imprint|privacy|install|contact)/?$|assets/|\\.well-known/agent-skills/|(index|install|editor|sitemap|404)\\.md$|guide/(brief|recipes|controls|proof|project)\\.md$|(NOTICES|llms|robots)\\.txt$|sitemap\\.xml$|[\\w-]+\\.(jpg|png|ico|svg|webp)$).*",
       "has": [
         {
           "type": "header",
@@ -226,7 +226,7 @@
       "dest": "/404.md"
     },
     {
-      "src": "/(?!$|editor(/?$|/assets/|/index\\.html$|/NOTICES\\.txt$)|(imprint|privacy|install|contact)/?$|assets/|\\.well-known/agent-skills/|(index|install|editor|sitemap|404)\\.md$|(NOTICES|llms|robots)\\.txt$|sitemap\\.xml$|[\\w-]+\\.(jpg|png|ico|svg|webp)$).*",
+      "src": "/(?!$|editor(/?$|/assets/|/index\\.html$|/NOTICES\\.txt$)|(imprint|privacy|install|contact)/?$|assets/|\\.well-known/agent-skills/|(index|install|editor|sitemap|404)\\.md$|guide/(brief|recipes|controls|proof|project)\\.md$|(NOTICES|llms|robots)\\.txt$|sitemap\\.xml$|[\\w-]+\\.(jpg|png|ico|svg|webp)$).*",
       "has": [
         {
           "type": "header",

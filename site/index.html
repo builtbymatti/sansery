@@ -30,6 +30,7 @@
     <noscript>
       <style>
         button:not(#wake),
+        .go,
         .name,
         .picks,
         #words,
@@ -99,9 +100,18 @@
               <path fill="currentColor" d="M3.6 3.6L16.4 16.4H3.6Z" />
             </svg>
           </button>
-          <button type="button" class="copy small" data-copy="install">
+          <button type="button" class="copy small mouse" data-copy="install">
             <span>Copy install link</span>
           </button>
+          <a class="copy small touch" href="./editor/" data-editor>
+            <span>Try the editor</span>
+            <svg class="slot" viewBox="0 0 20 20" aria-hidden="true">
+              <g data-fly="corner">
+                <path fill="none" stroke="currentColor" stroke-width="1.3" d="M4.5 15.5L13 7" />
+                <path fill="currentColor" d="M7.5 4H16V12.5Z" />
+              </g>
+            </svg>
+          </a>
         </div>
       </div>
     </header>
@@ -164,10 +174,26 @@
                 <span>Shuffle</span>
               </button>
             </div>
-            <button type="button" class="copy big" data-copy="install">
+            <button type="button" class="copy big mouse" data-copy="install">
               <span>Copy install link</span>
               <!-- line -->
             </button>
+            <div class="go touch">
+              <a class="copy big" href="./editor/" data-editor>
+                <span>Try the editor</span>
+                <small class="what">Runs right here. Nothing to install.</small>
+                <svg class="slot" viewBox="0 0 20 20" aria-hidden="true">
+                  <g data-fly="corner">
+                    <path fill="none" stroke="currentColor" stroke-width="1.3" d="M4.5 15.5L13 7" />
+                    <path fill="currentColor" d="M7.5 4H16V12.5Z" />
+                  </g>
+                </svg>
+              </a>
+              <button type="button" class="plain" data-send>
+                <!-- computer -->
+                <span>Send it to my computer</span>
+              </button>
+            </div>
             <noscript>
               <a class="copy big" href="#file"><span>Read install.md</span></a>
             </noscript>
@@ -179,10 +205,11 @@
         <div class="rule"></div>
         <div class="frame cells paste">
           <h2>Paste it. Your&nbsp;agent does&nbsp;the&nbsp;setup.</h2>
-          <button type="button" class="copy big" data-copy="install">
+          <button type="button" class="copy big mouse" data-copy="install">
             <span>Copy install link</span>
             <!-- line -->
           </button>
+          <!-- send -->
         </div>
         <div class="rule"></div>
         <div
@@ -284,8 +311,9 @@
         <div class="frame cells">
           <h2>Or do it by&nbsp;hand.</h2>
           <p>
-            Every typeface your agent draws has a link that opens it in the editor. Change what you like,
-            down to single letters. Then copy it back for your agent to build, or export it yourself.
+            Every typeface your agent draws has a link that opens it in the editor, for you and for
+            anyone you send it to. Change what you like, down to single letters. Then copy it back for
+            your agent to build, or export it yourself.
           </p>
         </div>
         <div class="frame window" id="window">
@@ -407,10 +435,11 @@
           <!-- legal -->
           <a href="https://github.com/github/mona-sans">Based on Mona Sans</a>
         </nav>
-        <button type="button" class="copy big" data-copy="install">
+        <button type="button" class="copy big mouse" data-copy="install">
           <span>Copy install link</span>
           <!-- line -->
         </button>
+        <!-- send -->
       </div>
       <div class="rule"></div>
       <div class="frame mark"><svg id="wordmark" role="img" aria-label="Sansery"></svg></div>

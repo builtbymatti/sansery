@@ -40,7 +40,7 @@ export function store(key: string, value: unknown) {
     localStorage.setItem('sansery.' + key, JSON.stringify(value))
     return true
   } catch {
-    if (!warned) notify('This browser does not keep data here. Use Save design.')
+    if (!warned) notify('This browser keeps nothing here. Use Save as file.')
     warned = true
     return false
   }

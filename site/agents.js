@@ -57,19 +57,20 @@ export const asks = [
 export const own = 'Keep going with my font from sansery.com:'
 
 export const tools = [
+  ['read_guide', 'tells you how to get from a request to a good typeface'],
   ['describe_studio', 'lists every control and what it does'],
   ['design_typeface', 'starts or changes a design'],
   ['proof_typeface', 'draws a picture of it with your words'],
   ['check_typeface', 'finds mistakes and names changes that help'],
   ['explore_typeface', 'shows up to nine relatives of a design'],
   ['inspect_letter', 'shows one letter with its points'],
-  ['export_typeface', 'writes the font files'],
+  ['export_typeface', 'writes the font files, or a picture to post'],
 ]
 
 /** The file behind the link. It installs and then leaves the person alone. */
 export const install = `# Install Sansery
 
-Sansery gives you tools to draw sans serif fonts and save them as font files. It is an MCP server that runs on the user's own computer, together with an editor that opens in the browser. It is 100% free and open source (MIT). There is no account and no key.
+Sansery gives you tools to draw sans serif fonts and save them as font files. It is an MCP server that runs on the user's own computer. Every design has a link that opens in the editor on www.sansery.com. The design is in the part after \`#\`, which browsers don't send to the server. Sansery is 100% free and open source (MIT). There is no account and no key.
 
 ## Add it
 
@@ -91,7 +92,7 @@ For any other agent, add this to its MCP settings. The Grok Build desktop app re
 
 ## Check it
 
-Most agents load a new MCP server only when they start. If you can't see these six tools yet, ask the user to restart you.
+Most agents load a new MCP server only when they start. If you can't see these tools yet, ask the user to restart you. If they are still missing after that on Windows, an older version of your program can't start \`npx\` there. Add it again with \`cmd /c npx\` instead of \`npx\`.
 
 ${tools.map(([name, does]) => `- \`${name}\` ${does}`).join('\n')}
 

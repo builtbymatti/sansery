@@ -358,10 +358,21 @@ const scenes: Record<string, (t: Tool) => Scene> = {
     }
   },
   trapShape: (t) => {
-    const s = t.shape('H'),
-      j = [...s.g.joins].sort((a, b) => a.x - b.x || b.y - a.y)[0]
+    // Low traps cut tight joins only. H gets its cuts later.
+    const tight = t.d.traps < 40,
+      s = t.shape(tight ? 'M' : 'H'),
+      j = [...s.g.joins].sort(
+        tight
+          ? (a, b) => Math.abs(a.x - midX(s)) - Math.abs(b.x - midX(s))
+          : (a, b) => a.x - b.x || b.y - a.y,
+      )[0]
     if (!j) return nothing(s, 'No strokes meet here')
-    return { shapes: [s], at: [j.x + 30, j.y - 20], zoom: 0.62, marks: (m) => m.dot(j.x, j.y) }
+    return {
+      shapes: [s],
+      at: tight ? [j.x, j.y] : [j.x + 30, j.y - 20],
+      zoom: tight ? 0.9 : 0.62,
+      marks: (m) => m.dot(j.x, j.y),
+    }
   },
   inner: (t) => {
     const s = t.shape('L'),

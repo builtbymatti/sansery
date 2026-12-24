@@ -72,6 +72,15 @@ ui('canvas tools', async (t) => {
   await page.click('#prev')
   await page.click('#prev')
   assert.equal(await t.text('#sample'), '2,467.95')
+  // Letters it doesn't have would show another font, so it says so.
+  for (const [word, label] of [
+    ['Привет', 'Not in this typeface: П р и …'],
+    ['Zürich я', 'Not in this typeface: я'],
+    ['Zürich', 'Your text'],
+  ]) {
+    await page.fill('#sample', word)
+    assert.equal(await t.text('#counter'), label)
+  }
 })
 
 ui('kerning by hand', async (t) => {

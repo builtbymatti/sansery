@@ -41,6 +41,7 @@ export const layout = `
       <div id="recent" role="group" aria-label="Recent typefaces"></div>
       ${item('id="open"', 'folder', 'Open file', { key: '⌘O' })}
       ${item('id="save"', 'download', 'Save as file', { key: '⌘S' })}
+      ${item('id="poster"', 'picture', 'Save as picture', { key: 'P' })}
       ${item('id="recipe"', 'braces', 'Edit as text')}
       <hr>
       ${item('id="swap"', 'invert', 'Swap black and white', { key: 'D' })}
@@ -85,6 +86,7 @@ export const layout = `
         <i class="sep"></i>
         ${btn('metrics', 'guides', 'Height lines (G)')}
         ${btn('outline', 'outline', 'Outlines (O)')}
+        ${btn('picture', 'picture', 'Save as picture (P)')}
         ${btn('expand', 'focus', 'Full screen canvas (F)')}
       </div>
     </div>

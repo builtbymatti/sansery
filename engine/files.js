@@ -68,7 +68,7 @@ export async function makeFile(raw, format, { studio, woff, license }, options) 
         [name + '.ttf']: ttf,
         [name + '.woff2']: small,
         [name + '.json']: recipe,
-        // One file serves every weight, or browsers would smear a fake bold over headlines.
+        // One cut stands in for every weight, or a browser smears its own bold over it in headings.
         'font.css': strToU8(face(d, name, '100 900', 'normal')),
         'specimen.html': strToU8(demo),
         'OFL.txt': strToU8(license),

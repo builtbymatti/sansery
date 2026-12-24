@@ -42,12 +42,46 @@ ui(
     await swipe(card.x + 140, card.y + 45, -130, 12)
     assert.equal(await t.value('weight'), weight)
     assert((await page.locator('#axes').evaluate((n) => n.scrollLeft)) > 80)
+    // An iPhone zooms into fields with smaller type.
+    await page.locator('#width-value').tap()
+    const type = await page
+      .locator('#width-value')
+      .evaluate((n) => [n === document.activeElement, getComputedStyle(n).fontSize])
+    assert.deepEqual(type, [true, '16px'])
+    await page.keyboard.press('Escape')
     // Drag a point with a finger.
     await page.tap('[data-view="letter"]')
     await t.rest()
     const p = await page.locator('#canvas .knot').first().boundingBox()
     await swipe(p.x + 4, p.y + 4, 24, -18)
     assert.equal(Object.keys((await t.saved()).points).length, 1)
+    // Two fingers come closer to the letter, and never move a point on the way.
+    const before = await t.saved(),
+      wide = () =>
+        page.$$eval('#canvas .knot', (list) => {
+          const at = list.map((n) => n.getBoundingClientRect().x)
+          return Math.max(...at) - Math.min(...at)
+        }),
+      was = await wide()
+    const stage = await page.locator('#canvas').boundingBox(),
+      q = await page.locator('#canvas .knot').first().boundingBox(),
+      [fx, fy] = [q.x + 4, q.y + 4],
+      sx = fx < stage.x + stage.width / 2 ? 1 : -1
+    const pinch = (type, ...touchPoints) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: touchPoints.map((p, id) => ({ ...p, id })),
+      })
+    await pinch('touchStart', { x: fx, y: fy })
+    await pinch('touchMove', { x: fx + 6, y: fy + 6 })
+    await pinch('touchStart', { x: fx + 6, y: fy + 6 }, { x: fx + sx * 60, y: fy + 30 })
+    for (let i = 1; i < 9; i++)
+      await pinch('touchMove', { x: fx + 6, y: fy + 6 }, { x: fx + sx * (60 + i * 10), y: fy + 30 })
+    await pinch('touchEnd')
+    await t.frames(4)
+    assert((await wide()) > was * 1.4, 'two fingers make the letter larger')
+    assert.deepEqual(await t.saved(), before)
+    await page.tap('#refit')
     // Links hold the whole design, in one readable line.
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.tap('#hand')

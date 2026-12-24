@@ -3,19 +3,7 @@ import { startTips } from './tips'
 import { layout, legal } from './layout'
 import { $, all, calm, hush, input, notify, on } from './dom'
 import { icon } from './icons'
-import {
-  canRedo,
-  canUndo,
-  change,
-  commit,
-  doc,
-  onPaint,
-  onSave,
-  open,
-  repaint,
-  restore,
-  step,
-} from './model'
+import { canRedo, canUndo, change, commit, doc, onPaint, onSave, repaint, restore, step } from './model'
 import { load, packed } from './live'
 import { closeCardMenu, startDock } from './dock'
 import { compare, cycle, selectText, setSample, sizeMenu, startSpecimen } from './specimen'
@@ -25,7 +13,7 @@ import { railHandlers, startRails, surprise } from './rails'
 import * as dialogs from './dialogs'
 import { closeMenus } from './modal'
 import { copyLink, copyMessage, copySettings } from './handoff'
-import { readDesign } from './types'
+import { pictureDialog } from './picture'
 
 type View = 'editor' | 'letter' | 'glyphs' | 'text'
 const root = document.documentElement
@@ -35,18 +23,18 @@ let view: View = 'editor'
 function fromLink() {
   if (!location.hash.includes('=')) return
   try {
-    const design = readDesign(location.hash)
-    open(design)
-    notify(design.name + ' is open', step)
+    dialogs.arrive(location.hash)
   } catch {
-    notify('This design link is damaged')
+    // The address stays as it is, so the link is not lost.
+    return dialogs.unreadable()
   }
   history.replaceState(null, '', location.pathname + location.search)
 }
 function start() {
   $('#app').innerHTML = layout
   try {
-    restore()
+    const missing = restore()
+    if (missing.length) dialogs.incomplete(missing)
   } catch {
     notify('The last session could not be restored')
   }
@@ -164,6 +152,8 @@ function start() {
   }
   on('#save', dialogs.saveDesign)
   on('#recipe', dialogs.editText)
+  on('#poster', pictureDialog)
+  on('#picture', pictureDialog)
   on('#hand', () => menu('#hand'))
   on('#hand-message', () => copyMessage())
   on('#hand-link', copyLink)
@@ -189,6 +179,13 @@ function start() {
     ['New typeface', 'fresh', 'new typeface create blank', create],
     ['Open file', 'folder', 'open file design json load', () => $('#open').click(), '⌘O'],
     ['Save as file', 'download', 'save as file design json backup', dialogs.saveDesign, '⌘S'],
+    [
+      'Save as picture',
+      'picture',
+      'save as picture image png poster post share x twitter before after',
+      pictureDialog,
+      'P',
+    ],
     ['Edit as text', 'braces', 'edit as text json code agent paste', dialogs.editText],
     ['Save as preset', 'presets', 'save as preset keep', dialogs.savePreset],
     ['Surprise me', 'shuffle', 'surprise random shuffle idea', surprise, 'R'],
@@ -227,12 +224,10 @@ function start() {
       at = e.target as Element
     if (box.open || at.closest?.('input, textarea') || !/name=|"name"\s*:|#design=/.test(text)) return
     try {
-      const design = readDesign(text)
+      dialogs.arrive(text)
       e.preventDefault()
-      open(design)
-      notify(design.name + ' is open', step)
     } catch {
-      if (!at.closest?.('[contenteditable]')) notify('This design could not be read')
+      if (!at.closest?.('[contenteditable]')) dialogs.unreadable()
     }
   })
 
@@ -317,6 +312,7 @@ function start() {
     if (k === 'g') $('#metrics').click()
     if (k === 'f') expand()
     if (k === 'o') $('#outline').click()
+    if (k === 'p') pictureDialog()
     if (!plain || el.closest('.rail, .tools')) return
     if (k === 'arrowleft' || k === 'arrowright') {
       e.preventDefault()

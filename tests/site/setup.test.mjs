@@ -16,16 +16,16 @@ page('every copy button copies, in every place', async (p) => {
   }
   const line = 'Install Sansery for me: https://www.sansery.com/install.md'
   assert.equal(line, agents.line)
-  await check('.hero .copy.big', line)
+  await check('.hero .copy.mouse', line)
   await go(p, '#agents')
-  await check('.paste .copy', line)
+  await check('.paste .copy.mouse', line)
   await check('.by-hand .plain', 'claude mcp add --scope user sansery -- npx -y sansery-mcp')
   await go(p, '#talk')
-  await check('.copy.small', line)
+  await check('.copy.small.mouse', line)
   await go(p, '#end')
-  await check('.end .copy.big', line)
+  await check('.end .copy.mouse', line)
   await p.waitForTimeout(5400)
-  assert.equal(await p.textContent('.end .copy.big span'), 'Copy install link')
+  assert.equal(await p.textContent('.end .copy.mouse span'), 'Copy install link')
 })
 page('a copy button says what it copies, and then where to paste it', async (p) => {
   // Only one of the two may be in sight, whole.
@@ -40,7 +40,7 @@ page('a copy button says what it copies, and then where to paste it', async (p) 
         .map((n) => n.innerText.replace(/\s+/g, ' ')),
     )
   assert.deepEqual(await seen(), ['Install Sansery for me: www.sansery.com/install.md'])
-  await p.click('.hero .copy.big')
+  await p.click('.hero .copy.mouse')
   await p.waitForTimeout(400)
   assert.deepEqual(await seen(), ['Now paste it into Claude Code, Codex or any other agent.'])
 })
@@ -130,7 +130,7 @@ page('install.md is folded until someone opens it, and it is the same file', asy
   assert.equal(file.split('---\n\n')[1], await p.textContent('#file'))
 })
 page('the button in the bar waits until no large one is in view', async (p) => {
-  const small = () => p.locator('.copy.small').isVisible()
+  const small = () => p.locator('.copy.small.mouse').isVisible()
   for (const [where, shown] of [
     ['#top', false],
     ['#agents', false],
@@ -183,8 +183,8 @@ page(
   'with reduced motion labels are plain text',
   async (p) => {
     assert.equal(await p.locator('.reel').count(), 0)
-    await p.click('.hero .copy.big')
-    assert.equal(await p.textContent('.hero .copy.big span'), 'Copied')
+    await p.click('.hero .copy.mouse')
+    assert.equal(await p.textContent('.hero .copy.mouse span'), 'Copied')
   },
   { motion: false },
 )
@@ -225,10 +225,10 @@ page('the wheel takes over from a menu jump', async (p) => {
 page(
   'when copying is blocked, the instructions get selected',
   async (p) => {
-    await p.click('.hero .copy.big')
+    await p.click('.hero .copy.mouse')
     await p.waitForTimeout(900)
     assert((await p.evaluate(() => getSelection().toString())).startsWith('# Install Sansery'))
-    assert.equal(await p.textContent('.hero .copy.big span'), 'Copy it by hand')
+    assert.equal(await p.textContent('.hero .copy.mouse span'), 'Copy it by hand')
     assert(await p.locator('#reader').evaluate((n) => n.open), 'install.md stays folded')
     const b = await p.locator('#reader').boundingBox()
     assert(b.y >= 60 && b.y < 400, 'install.md is out of sight, at ' + b.y)

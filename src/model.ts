@@ -1,6 +1,6 @@
 /** The open document: current design, undo history and the morph between two designs. */
 import { calm, read, store } from './dom'
-import { initial, mix, parse, same, type Design } from './types'
+import { initial, mix, parse, readDesign, same, type Design } from './types'
 
 type Listener = (design: Design) => void
 const past: Design[] = [],
@@ -32,7 +32,14 @@ export function repaint() {
     for (const fn of listeners) fn(doc.shown)
   })
 }
+/** The design this tab saved last. */
+let mine: Design | null = null
 export function save() {
+  // Every link opens a tab of its own, and all tabs save in one place. What another one left there
+  // since then moves to the recent typefaces.
+  const there = read<{ design?: Design }>('project', {}).design
+  if (there && mine && !same(there, mine)) keep(there, doc.design)
+  mine = doc.design
   store('project', { design: doc.design, start: doc.start, sample: doc.sample, phrase: doc.phrase })
   for (const fn of saved) fn()
 }
@@ -93,9 +100,14 @@ export function step(redo = false) {
 export type Kept = { design: Design; at: number }
 export const recent = () => read<Kept[]>('recent', []).filter((r) => r?.design?.name)
 function keep(old: Design, next: Design) {
-  const list = recent().filter((r) => r.design.name !== old.name && !same(r.design, next))
-  const worth = !same(old, next) && !same(old, initial)
-  store('recent', worth ? [{ design: old, at: Date.now() }, ...list].slice(0, 6) : list)
+  const list = recent().filter((r) => !same(r.design, old) && !same(r.design, next))
+  if (!same(old, next) && !same(old, initial)) list.unshift({ design: old, at: Date.now() })
+  // An agent sends many versions of one name. The last three leave room for other typefaces.
+  const seen: Record<string, number> = {}
+  store(
+    'recent',
+    list.filter(({ design: { name } }) => (seen[name] = (seen[name] ?? 0) + 1) <= 3).slice(0, 6),
+  )
 }
 /** Open another design as the new starting point. */
 export function open(design: Design) {
@@ -105,11 +117,15 @@ export function open(design: Design) {
   doc.start = doc.design
   save()
 }
+/** Returns what this version of the editor could not read. */
 export function restore() {
+  const missing: string[] = []
   const old = read<any>('project', {})
-  if (old.design) doc.design = parse(old.design)
-  doc.start = old.start ? parse(old.start) : doc.design
+  if (old.design) doc.design = readDesign(old.design, missing)
+  doc.start = old.start ? readDesign(old.start, []) : doc.design
   if (typeof old.sample === 'string' && old.sample.trim()) doc.sample = old.sample.slice(0, 125)
   if (typeof old.phrase === 'string' && old.phrase) doc.phrase = old.phrase.slice(0, 400)
   doc.shown = doc.design
+  mine = doc.design
+  return missing
 }

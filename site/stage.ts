@@ -120,7 +120,7 @@ export class Stage {
     const lead = (top - Math.min(desc, low)) * 0.965
     const deep = /[gjpqyQ,;]/.test(rows[rows.length - 1].text) ? -low : 0
     // Room for the names of the points above and below.
-    const room = this.h - (this.w < 700 ? 96 : 148)
+    const room = Math.max(24, this.h - (this.w < 700 ? 96 : 148))
     const tall = top + (rows.length - 1) * lead + deep
     return { k: Math.min((this.w * this.fill) / wide, room / tall, 0.52), wide, top, lead, tall, low }
   }

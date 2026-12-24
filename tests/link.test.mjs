@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { brief, readDesign, toLine } from '../engine/link.js'
+import { brief, newer, readDesign, toLine } from '../engine/link.js'
 import { controls, designs, initial, parseDesign } from '../engine/design.js'
 import { vary } from '../engine/random.js'
 
@@ -61,21 +61,54 @@ test('a link is found in any text', () => {
   ])
     assert.deepEqual(readDesign(text), canal, text)
 })
-test('damaged links are refused', () => {
+/** Text, what is left of it, and what is missing. */
+const partly = [
+  // From a newer version.
+  ['name=X&weight=700&shape=4', 'name=X&weight=700', ['shape']],
+  [
+    'name=X&features=ss05,ss42&locks=weight,shape',
+    'name=X&features=ss05&locks=weight',
+    ['ss42', 'shape'],
+  ],
+  ['name=X&a:shape=4&a:weight=30', 'name=X&a:weight=30', ['shape of a']],
+  ['name=X&weight=1200&width=80', 'name=X&weight=900&width=80', ['weight']],
+  ['name=Z%C3%BCrich+Sans&weight=700', 'name=Zurich+Sans&weight=700', ['name']],
+  ['{"name":"X","weight":700,"axis":{"a":1}}', 'name=X&weight=700', ['axis']],
+  // Cut off or damaged on the way.
+  ['name=X&width=80&weight', 'name=X&width=80', ['weight']],
+  ['name=X&width=80&weight=heavy', 'name=X&width=80', ['weight']],
+  ['name=X&a@1=4&a@2=3,4', 'name=X&a@2=3,4', ['point 1 of a']],
+  ['name=X&A+V=-9000&A+T=-20', 'name=X&A+T=-20', ['A V']],
+  ['name=%E0%A4%A&weight=700', 'name=Untitled+Sans&weight=700', ['name']],
+  ['name=' + 'x'.repeat(41), 'name=' + 'x'.repeat(40), ['name']],
+  ['name=X&__proto__:weight=4', 'name=X', ['weight of __proto__']],
+  ['name=X&__proto__@1=4,4', 'name=X', ['point 1 of __proto__']],
+]
+test('what a version cannot read is named, and the rest opens', () => {
+  for (const [text, rest, missing] of partly) {
+    const left = []
+    assert.equal(toLine(readDesign(text, left)), rest, text)
+    assert.deepEqual(left, missing, text)
+    // Nobody loses a part without hearing about it.
+    assert.throws(() => readDesign(text), Error, text)
+  }
+  assert.equal({}.weight, undefined)
+  const left = []
+  assert.deepEqual(readDesign('http://localhost:7267/#' + line, left), canal)
+  assert.deepEqual(left, [])
+  assert.throws(() => readDesign('name=X&shape=4'), new RegExp('shape.*' + newer))
+})
+test('text without a design is refused', () => {
   for (const text of [
     '',
     'Hello',
     '{"weight":',
-    'name=X&weight=heavy',
-    'name=X&weight',
-    'name=X&weight=99999',
-    'name=X&shape=4',
-    'name=X&__proto__:weight=4',
-    'name=X&__proto__@1=4,4',
-    'name=X&a@1=4',
-    'name=%E0%A4%A',
-    'name=' + 'x'.repeat(41),
+    '{"weight":700}',
+    '{"name":"my-app","version":"1.0.0","dependencies":{}}',
+    '{"a":1}',
+    'null {}',
+    '#design=%7B%22na',
+    '#design=%E0%A4%A',
   ])
-    assert.throws(() => readDesign(text), undefined, text)
-  assert.equal({}.weight, undefined)
+    for (const left of [undefined, []]) assert.throws(() => readDesign(text, left), undefined, text)
 })

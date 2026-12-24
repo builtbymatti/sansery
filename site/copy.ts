@@ -42,6 +42,32 @@ export function startCopying(texts: Texts) {
     }
   }
 }
+/** Hands the address of this page to the share sheet of the phone, or to the clipboard without one. */
+export function startSending(url: string) {
+  for (const b of all<HTMLButtonElement>('[data-send]')) {
+    const label = roll($('span', b)),
+      rest = label.text
+    let timer = 0
+    b.onclick = async () => {
+      try {
+        if (navigator.share) return await navigator.share({ title: 'Sansery', url })
+      } catch (e) {
+        // Closing the share sheet is an answer too.
+        if ((e as Error).name === 'AbortError') return
+      }
+      if (!(await put(url)))
+        return void (location.href = 'mailto:?subject=Sansery&body=' + encodeURIComponent(url))
+      label.set('Link copied')
+      b.classList.add('done')
+      say('Link copied. Send it to yourself and open it on your computer.')
+      clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        label.set(rest)
+        b.classList.remove('done')
+      }, 5200)
+    }
+  }
+}
 async function put(text: string) {
   try {
     await navigator.clipboard.writeText(text)
