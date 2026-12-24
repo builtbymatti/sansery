@@ -299,3 +299,75 @@ test('a kit covers every weight, so browsers add no fake bold', async () => {
   const { data } = await build({ ...initial, name: 'Harbor Test', weight: 535 }, 'kit')
   assert.match(strFromU8(unzipSync(data)['font.css']), /font-weight: 100 900;/)
 })
+
+/** White and black along an upright line through a letter, from the bottom up. */
+function stripes(name, patch, x) {
+  const cuts = []
+  for (const c of flat(name, patch))
+    for (const s of c)
+      for (let i = 0; i < 60; i++) {
+        const at = (t, a, b, c) => (1 - t) ** 2 * a + 2 * (1 - t) * t * b + t * t * c
+        const [t, u] = [i / 60, (i + 1) / 60],
+          a = at(t, s.x0, s.x1, s.x2) - x,
+          b = at(u, s.x0, s.x1, s.x2) - x
+        if (a < 0 !== b < 0) cuts.push(at(t + ((u - t) * a) / (a - b), s.y0, s.y1, s.y2))
+      }
+  cuts.sort((a, b) => a - b)
+  return cuts.slice(1).map((y, i) => y - cuts[i])
+}
+test('the waist moves the bar of 4 and does not bend it', () => {
+  const calm = flat('four', {})
+  const left = bounds(calm)[0]
+  const bar = (waist, weight) => stripes('four', { waist, weight }, left + 60)[0]
+  for (const weight of [300, 535, 850])
+    for (const waist of [-100, 100]) {
+      const change = bar(waist, weight) / bar(0, weight)
+      assert(change > 0.9 && change < 1.1, `bar ${change.toFixed(2)} at ${weight}, waist ${waist}`)
+    }
+})
+test('heavy letters with three bars keep white between them', () => {
+  for (const name of ['e', 's', 'a.ss05'])
+    for (const patch of [{ waist: -100 }, { waist: 100 }, { xHeight: -80 }]) {
+      const at = (more) => {
+        const design = { weight: 850, ...more },
+          [x0, , x1] = box(name, design)
+        const [, low, , high] = stripes(name, design, (x0 + x1) / 2)
+        return Math.min(low, high)
+      }
+      const left = at(patch) / at({})
+      assert(left > 0.65, `${name} ${JSON.stringify(patch)} keeps ${left.toFixed(2)}`)
+    }
+})
+test('open letters do not end in long thin tips', () => {
+  // The end is a level cut. The flatter it meets the stroke, the longer it gets.
+  const cut = (name, design) => {
+    const level = flat(name, design)
+      .flat()
+      .filter((s) => Math.abs(s.y2 - s.y0) < 1 && Math.abs(s.y1 - s.y0) < 1)
+    return Math.max(...level.map((s) => Math.abs(s.x2 - s.x0)))
+  }
+  for (const name of ['c', 's', 'C', 'S', 'three', 'six'])
+    for (const weight of [300, 535, 850]) {
+      const longer = cut(name, { weight, aperture: 100 }) / cut(name, { weight })
+      assert(longer < 1.3, `${name} at ${weight}: ${longer.toFixed(2)}`)
+    }
+})
+test('flares fit the stroke, also in thin letters', () => {
+  const foot = (weight, flare) => {
+    const [from, to] = rows('l', { ...plain, weight, flare }).get(0)
+    return to - from
+  }
+  for (const weight of [200, 300, 535]) assert(foot(weight, 100) < foot(weight, 0) * 1.75)
+  assert(foot(535, 100) > foot(535, 0) * 1.3)
+})
+test('the bar of a square zero tilts, so it is no theta', () => {
+  const bar = (squareness) => {
+    const design = { squareness, features: ['tnum', 'ss08'] },
+      [x0, , x1] = box('zero.tf.ss08', design)
+    const [a, b] = [0.4, 0.6].map((k) => stripes('zero.tf.ss08', design, x0 + (x1 - x0) * k))
+    return Math.abs(b[0] + b[1] - a[0] - a[1])
+  }
+  assert(bar(0) < 1)
+  assert(bar(20) < 1)
+  assert(bar(80) > 25)
+})

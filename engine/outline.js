@@ -34,6 +34,7 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v)
 const mix = (a, b, t) => a + (b - a) * t
 const bell = (t) => t * t * (3 - 2 * t)
 const TURN = Math.cos(13 * RAD)
+const SHALLOW = Math.sin(24 * RAD)
 
 // Letters whose curved ends open and close, and letters with a middle.
 const OPENS = new Set([
@@ -50,6 +51,8 @@ const OPENS = new Set([
   'Euro',
   'cent',
 ])
+/** Small letters with a middle bar or spine. */
+const STACKED = /^(a\.ss05|e|s|schwa|ae|oe|g\.ss06)$/
 const WAIST = new Set([
   ...'ABEFGHKPRSXYesk',
   'two',
@@ -283,22 +286,24 @@ export class Studio {
         rise * clamp((y - start) / (knee - start), 0, 1)
       )
     }
-    const waist = WAIST.has(name) && p.waist ? p.waist * (kind === 'lower' ? 0.55 : 0.8) : 0
     const tallness = top + rise,
-      calm = H * 1.15
+      calm = H * 1.15,
+      low = tallness * 0.4,
+      high = tallness * 0.6
+    // The white above and below the waist never gives more than half, or s and e would close.
+    const slack = (low - calm) / 2
+    const waist = WAIST.has(name) ? clamp(p.waist * (kind === 'lower' ? 0.55 : 0.8), -slack, slack) : 0
+    const bar = waist && /^four/.test(name) ? crossbar(g, stretch) : null
     const mapWaist = (y) => {
+      if (bar) {
+        // The bar of 4 hangs low. It moves in one piece, and what is above and below stays straight.
+        const [from, to] = bar,
+          by = clamp(waist, -from / 2, (tallness - to) / 2)
+        return y + by * clamp(y < from ? y / from : (tallness - y) / (tallness - to), 0, 1)
+      }
       if (!waist || y <= calm || y >= tallness - calm) return y
-      const a = tallness * 0.4,
-        b = tallness * 0.6
-      return (
-        y +
-        waist *
-          (y < a
-            ? bell((y - calm) / (a - calm))
-            : y > b
-              ? bell((tallness - calm - y) / (tallness - calm - b))
-              : 1)
-      )
+      const near = y < low ? (y - calm) / (low - calm) : (tallness - calm - y) / (low - calm)
+      return y + waist * (y < low || y > high ? bell(near) : 1)
     }
     const cx = g.advance / 2
     const fills = FILLS[name] ?? 0
@@ -319,6 +324,8 @@ export class Studio {
     }
     // Joins stay thick enough for everything that thins them later.
     if (p.squareness) square(g, p.squareness, Math.min(12, H * 0.5) + Math.max(0, -2 * lighter(p, T)))
+    if (name === 'zero.tf.ss08' && p.squareness > 20)
+      tiltBar(g, clamp((p.squareness - 20) / 25, 0, 1) * 20 * RAD)
     if (DOTS.test(name) && p.dots !== 100) scaleDots(g, p.dots / 100, T, s.xh)
     const moves = design.points?.[name]
     if (moves)
@@ -356,7 +363,13 @@ export class Studio {
 
     // Even out strokes after scaling, then apply contrast and grade.
     const slope = Math.tan(p.slant * RAD)
-    const evenY = kind === 'other' ? 0 : -(H * (stretch - 1)) / 2
+    let evenY = kind === 'other' ? 0 : -(H * (stretch - 1)) / 2
+    if (rise < 0 && STACKED.test(name)) {
+      // Three bars above each other. In a low, heavy letter they get thinner before the white is gone.
+      const white = (top - 3 * H) / 2,
+        left = (top + rise - 3 * H) / 2
+      evenY -= Math.max(0, white * 0.72 - left) / 3
+    }
     const evenX = natural > 0 ? (T * (1 - wide)) / 2 : 0
     ink = this.weigh(ink, p, { T, H, evenX, evenY, kind, slope, name, bottom: 0, top: top + rise })
 
@@ -696,6 +709,36 @@ function slide(contours, dx) {
       q.x1 += dx
       q.x2 += dx
     }
+}
+/** Bottom and top edge of the bar of 4. */
+function crossbar(g, stretch) {
+  const flat = []
+  let start = 0
+  for (const end of g.ends) {
+    for (let i = start; i <= end; i++) {
+      const j = i === end ? start : i + 1
+      if (Math.abs(g.ys[i] - g.ys[j]) < 2 && Math.abs(g.xs[i] - g.xs[j]) > g.advance * 0.3)
+        flat.push(g.ys[i] * stretch)
+    }
+    start = end + 1
+  }
+  const low = flat.filter((y) => y > 0).sort((a, b) => a - b)
+  return low.length > 1 ? [low[0], low[1]] : null
+}
+/** In a square zero a level bar reads as a theta, so it rises to the right. */
+function tiltBar(g, angle) {
+  const rise = Math.tan(angle)
+  let start = 0
+  for (const end of g.ends) {
+    for (let i = start; i <= end; i++) {
+      const j = i === end ? start : i + 1,
+        dx = g.xs[j] - g.xs[i]
+      if (Math.abs(g.ys[i] - g.ys[j]) > 2 || Math.abs(dx) < g.advance * 0.3) continue
+      g.ys[i] -= (dx * rise) / 2
+      g.ys[j] += (dx * rise) / 2
+    }
+    start = end + 1
+  }
 }
 /** The bar of A slides between the legs, so its ends follow their slope. */
 function liftBar(g, dy, cap) {
@@ -1101,8 +1144,20 @@ function recutEnds(strokes, ctx) {
           if (open > 0) {
             const la = Math.min(d, e.la * 0.5),
               lb = Math.min(d * (e.lb / Math.max(e.la, 1)) ** 0.35, e.lb * 0.5)
-            const a = pointAlong(before, e.la - la),
-              b = pointAlong(after, lb)
+            // The end stops where the cut would run along an edge and leave a long thin tip.
+            const steep = (path, d) =>
+              Math.abs(
+                Math.sin(travel + cut - angleOf(...directionAt(path, clamp(d, 0, measure(path))))),
+              )
+            let k = 1
+            for (; k > 0.05; k -= 0.05)
+              if (
+                Math.min(steep(before, e.la - la * k - T * 0.3), steep(after, lb * k + T * 0.3)) >
+                SHALLOW
+              )
+                break
+            const a = pointAlong(before, e.la - la * k),
+              b = pointAlong(after, lb * k)
             px = (a[0] + b[0]) / 2
             py = (a[1] + b[1]) / 2
           } else {
@@ -1158,7 +1213,10 @@ function flareEnds(strokes, ctx) {
         n = runs.length,
         s = runs[e.i][0]
       const k = p.flare / 100,
-        amount = (k > 0 ? k * (e.L * 0.13 + 11) : k * e.L * 0.33) * (e.type === 'curve' ? 0.4 : 1)
+        // Thin strokes get a smaller swelling, or their ends would weigh more than the letter.
+        amount =
+          (k > 0 ? k * (e.L * 0.13 + Math.min(11, e.L * 0.2)) : k * e.L * 0.33) *
+          (e.type === 'curve' ? 0.4 : 1)
       const wing = (path, atEnd, sign) => {
         const total = measure(path)
         // A stem gives each of its ends one half, so both flares match.
