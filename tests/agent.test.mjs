@@ -46,7 +46,7 @@ test('an agent designs, looks, corrects and exports', () =>
   agent(async ({ client, ask, call, out }) => {
     assert.deepEqual(client.getServerVersion(), { name: 'sansery', version })
     assert.match(client.getInstructions(), /Copy for agent/)
-    assert.equal((await client.listTools()).tools.length, 6)
+    assert.equal((await client.listTools()).tools.length, 7)
     const studio = await call('describe_studio')
     assert.deepEqual(studio.initial, initial)
 

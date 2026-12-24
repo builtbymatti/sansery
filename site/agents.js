@@ -60,6 +60,7 @@ export const tools = [
   ['describe_studio', 'lists every control and what it does'],
   ['design_typeface', 'starts or changes a design'],
   ['proof_typeface', 'draws a picture of it with your words'],
+  ['check_typeface', 'finds mistakes and names changes that help'],
   ['explore_typeface', 'shows up to nine relatives of a design'],
   ['inspect_letter', 'shows one letter with its points'],
   ['export_typeface', 'writes the font files'],

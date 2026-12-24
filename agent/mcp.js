@@ -4,6 +4,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { Resvg } from '@resvg/resvg-js'
 import { engine } from '../engine/node.js'
+import { check, findings, uses } from '../engine/check.js'
+import { members } from '../engine/files.js'
 import { charmap } from '../engine/font.js'
 import { linePath, pathData } from '../engine/text.js'
 import { settingsFor, stem } from '../engine/outline.js'
@@ -98,6 +100,15 @@ const png = (svg) => ({
   mimeType: 'image/png',
   data: new Resvg(svg, { font: { loadSystemFonts: false } }).render().asPng().toString('base64'),
 })
+/** Serious findings in one line each, for tools that were not asked for them. */
+const problems = (studio, d) =>
+  findings(studio, d)
+    .filter((f) => f.level === 'serious')
+    .map((f) => `${f.problem} (${f.letters.slice(0, 6).join(' ')})`)
+const warn = (list) =>
+  list.length
+    ? { problems: list, repair: 'check_typeface shows these problems and names changes that help.' }
+    : {}
 const byLabel = (label) => designs.find((p) => p.label === label).values
 const presetName = z.enum(designs.map((p) => p.label))
 
@@ -181,11 +192,82 @@ tool(
       png(svg),
       text({
         link: await link(d),
+        ...warn(problems(studio, d)),
         next: 'Send the person this link with the picture. They can change the typeface by hand there, then "Copy for agent" gives them a message for you.',
       }),
     ]
   },
 )
+tool(
+  'check_typeface',
+  'Look for mistakes in a design: letters that touch, uneven spacing, counters and strokes that vanish at small sizes, I l 1 and O 0 that look the same, and broken outlines. Every finding names the letters and, if there is a way, changes for design_typeface that were tried and help. The picture shows the letters now and after the repair. It finds mistakes and says nothing about style, so look at the proof as well.',
+  {
+    design: given,
+    use: z
+      .enum(Object.keys(uses))
+      .optional()
+      .describe(
+        'What the font is for. Headlines may be tight, running text has to work at 16 pixels, interfaces at 13. Without it the design decides.',
+      ),
+  },
+  async ({ design, use }) => {
+    const d = readDesign(design),
+      studio = await engine()
+    const { together, ...result } = check(studio, d, use)
+    if (!result.findings.length)
+      return [text({ ...result, link: await link(d), next: 'Nothing to repair for this use.' })]
+    const repaired = together && parseDesign({ ...d, ...together.changes })
+    return [
+      comparison(studio, d, result, repaired),
+      text({
+        ...result,
+        link: await link(d),
+        ...(repaired ? { repaired: { ...together, link: await link(repaired) } } : {}),
+        next: 'Changes that go against what the person asked for are not worth it. Leave those findings and say so.',
+      }),
+    ]
+  },
+)
+/** One row for each finding: the letters now, and after the repair. */
+function comparison(studio, d, { findings, size }, repaired) {
+  const marks = digits(studio),
+    height = 150,
+    sides = [d, repaired].filter(Boolean)
+  const label = (words, x, y) => `<path d="${marks.label(words, x, y)}" fill="#777"/>`
+  const rows = findings.slice(0, 6).map(({ rule, letters }, i) => {
+    const y = 40 + i * height
+    const words =
+      rule === 'words'
+        ? 'one and one'
+        : rule === 'crowded'
+          ? 'minimum'
+          : rule === 'uneven' && [...letters[0]].length === 1
+            ? `n${letters[0]}n${letters[0]}o`
+            : letters.slice(0, 7).join(' ')
+    const widest = Math.max(1, ...sides.map((one) => linePath(studio, one, words).width))
+    // What vanishes at small sizes shows in real pixels, enlarged.
+    const small = size < 40 && ['closed', 'thin', 'dots'].includes(rule)
+    const cells = sides.map((one, side) => {
+      const x = 50 + side * 580
+      if (!small) {
+        const k = Math.min(0.1, 520 / widest)
+        return `<path d="${linePath(studio, one, words, x, y + 100, k).d}"/>`
+      }
+      const [w, h] = [Math.ceil((widest * size) / 1000) + 4, Math.ceil(size * 1.4)],
+        k = Math.min(6, 520 / w),
+        line = linePath(studio, one, words, 2, Math.round(size * 1.05), size / 1000).d
+      const { data } = png(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#fff"/><path d="${line}"/></svg>`,
+      )
+      return `<image x="${x}" y="${y + (height - h * k) / 2}" width="${w * k}" height="${h * k}" image-rendering="optimizeSpeed" href="data:image/png;base64,${data}"/>`
+    })
+    return label(String(i + 1), 16, y + 90) + cells.join('')
+  })
+  const titles = label('Now', 50, 28) + (repaired ? label('Repaired', 630, 28) : '')
+  return png(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${50 + rows.length * height}"><rect width="100%" height="100%" fill="#fff"/>${titles}${rows.join('')}</svg>`,
+  )
+}
 tool(
   'explore_typeface',
   'Make relatives of a design and show them side by side in one numbered PNG. Pick one and continue from it. The same seed gives the same set. Locked attributes stay.',
@@ -314,7 +396,14 @@ tool(
   async ({ design, format, styles, italics, text: words }) => {
     const d = readDesign(design)
     const options = { italics, text: words, ...(styles?.length ? { styles: styles.map(Number) } : {}) }
-    return [text({ ...(await save(d, format, options)), link: await link(d) })]
+    // A family can be fine in one weight and closed up in the next.
+    const cuts =
+      format === 'family' ? members(d, options) : format === 'json' ? [] : [{ design: d, style: '' }]
+    const studio = await engine()
+    const list = cuts.flatMap(({ design, style }) =>
+      problems(studio, design).map((problem) => (style ? `${style}: ${problem}` : problem)),
+    )
+    return [text({ ...(await save(d, format, options)), link: await link(d), ...warn(list) })]
   },
   false,
 )

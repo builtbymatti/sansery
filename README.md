@@ -86,6 +86,7 @@ npx sansery-mcp build "<link>" --weights 400,700 --italics --out ./fonts
 | `describe_studio`  | Lists every control with its range, the alternates and presets |
 | `design_typeface`  | Starts or changes a design and returns its link                |
 | `proof_typeface`   | Draws a picture of the typeface with your words                |
+| `check_typeface`   | Finds mistakes and names changes that help                     |
 | `explore_typeface` | Draws up to nine relatives of a design to choose from          |
 | `inspect_letter`   | Shows one letter with numbered points, so it can be redrawn    |
 | `export_typeface`  | Writes the font files into a new folder in `~/Sansery`         |
