@@ -53,7 +53,7 @@ npm run test:speed                # frame times while a slider moves
 
 ## Publishing
 
-- **Package:** raise `version` in `package.json` and push it. Then start "Publish to npm" under Actions on GitHub, which also works from a phone. It builds, tests and publishes. npm accepts it because the package names `publish.yml` as its trusted publisher. `npm publish` on your own computer works too.
+- **Package:** raise `version` in `package.json`, then `npm publish`. It builds first.
 - **Website:** `npm run build:site`, then upload `www/` to any static host, for example with `npm run deploy:site` once the folder is linked to a Vercel project. The editor is in `www/editor`.
 - **Imprint and privacy page:** the build writes them if there is a `site/operator.json` with `name`, `street`, `city`, `phone`, `email`, `taxId` and `host` (`vercel` or `cloudflare`). Git ignores that file. The texts are in `scripts/legal.mjs`. Change them whenever the site stores, loads or sends something new.
 - **Pictures** of the README and the front page: `npm run pictures`, then build the site again.
