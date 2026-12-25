@@ -86,14 +86,27 @@ const sampleOf: Record<string, string> = {
   ss04: 'l',
   tnum: '1',
   ss08: '0',
+  liga: 'fi',
+}
+/** Letters that join, and the same ones apart. */
+function joined(d: Design, on: boolean) {
+  const own = { ...d, spacing: 0, mono: 0, features: d.features.filter((f) => f !== 'liga') }
+  if (on) own.features.push('liga')
+  return word(own as Design, sampleOf.liga, 84, 120, studio)
 }
 function drawOptions(d: Design) {
   for (const node of all('#options .variant')) {
     const key = node.dataset.feature!,
       active = doc.design.features.includes(key)
     for (const b of all('[data-on]', node)) {
-      const chosen = b.dataset.on === '1'
+      const chosen = b.dataset.on === '1',
+        svg = $<SVGSVGElement>('svg', b)
       b.setAttribute('aria-pressed', String(chosen === active))
+      svg.setAttribute('viewBox', '0 0 100 120')
+      if (key === 'liga') {
+        svg.innerHTML = `<path transform="translate(8 0)" d="${joined(d, chosen)}"/>`
+        continue
+      }
       const others = d.features.filter(
         (f) => f !== key && !(chosen && ['ss03', 'ss04'].includes(key) && ['ss03', 'ss04'].includes(f)),
       )
@@ -104,9 +117,7 @@ function drawOptions(d: Design) {
       const g = studio.draw(name, d),
         ink = studio.flatten(name, d),
         box = bounds(ink)
-      const svg = $<SVGSVGElement>('svg', b),
-        k = 0.106
-      svg.setAttribute('viewBox', '0 0 100 120')
+      const k = 0.106
       svg.innerHTML = `<path d="${pathData(ink, 50 - ((box[0] + box[2]) / 2) * k, 60 + (g.metrics.cap / 2 - (/[ag]/.test(sampleOf[key]) ? (g.metrics.cap - g.metrics.xh) / 2 : 0)) * k, k)}"/>`
     }
   }

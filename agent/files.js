@@ -8,7 +8,7 @@ import { build, engine } from '../engine/node.js'
 import { lacking, picture } from '../engine/picture.js'
 import { slug, weights } from '../engine/design.js'
 
-export const formats = ['kit', 'family', 'ttf', 'woff2', 'svg', 'picture', 'html', 'json']
+export const formats = ['kit', 'family', 'variable', 'ttf', 'woff2', 'svg', 'picture', 'html', 'json']
 
 /** The settings of an agent never pass through a shell, so ~ arrives as it was typed. */
 const path = (folder) => resolve(folder.replace(/^~(?=$|[\\/])/, () => homedir()))
@@ -59,10 +59,12 @@ export const poster = async (design, options = {}) =>
  * Without a format it is a family if weights or italics are wanted, and one cut if not.
  */
 export async function save(design, format, options, folder) {
-  const family = options.styles?.length || options.italics
-  format ??= family ? 'family' : 'kit'
+  const { styles, italics } = options
+  format ??= styles?.length || italics ? 'family' : 'kit'
   if (!formats.includes(format)) throw Error('The formats are ' + formats.join(', ') + '.')
-  if (family && format !== 'family')
+  if (format === 'variable' && styles?.length)
+    throw Error('A variable font has every weight in one file. Leave the weights out.')
+  if ((styles?.length && format !== 'family') || (italics && !['family', 'variable'].includes(format)))
     throw Error(`Several weights and italics come as a family, not as ${format}.`)
   if (options.text && ['svg', 'picture'].includes(format))
     options = { ...options, text: await words(design, options.text) }

@@ -2,11 +2,12 @@
 
 ## Which files
 
-- One cut for headlines: `export_typeface` with `kit`.
-- Text and interfaces: `family` with 400, 500 and 600, or 400 and 700. Add `italics` for long texts.
+- One cut for headlines: `export_typeface` with `kit`. The variable font is in there too.
+- Text and interfaces: `variable`, one file with every weight from 200 to 900. Or `family` with 400, 500 and 600 as files of their own, for programs that can't use variable fonts. Add `italics` for long texts.
+- A variable WOFF2 is about 190 KB, a single cut 50 KB. With one or two weights, single cuts load faster.
 - Headline and text designs are two typefaces. Give them different names, such as Tideline and Tideline Text, or the browser mixes them up.
 
-Copy the WOFF2 files, `font.css` and `OFL.txt` into the project. TTF is for desktop apps such as Figma or Word, install it with a double click. Exported fonts are static: one file per style.
+Copy the WOFF2 files, `font.css` and `OFL.txt` into the project. TTF is for desktop apps such as Figma or Word, install it with a double click. In a kit, `variable.css` belongs to the variable font.
 
 ## Put it on a page
 
@@ -29,15 +30,20 @@ Next.js:
 
 ```js
 import localFont from 'next/font/local'
-export const tideline = localFont({ src: './fonts/Tideline.woff2', variable: '--font-tideline' })
+export const tideline = localFont({
+  src: './fonts/TidelineVariable.woff2',
+  weight: '200 900',
+  variable: '--font-tideline',
+})
 ```
 
 Tailwind 4: `@theme { --font-display: 'Tideline', system-ui, sans-serif; }`, then the class `font-display`.
 
-- Use the family name from `font.css` exactly as it is written there.
+- Use the family name from `font.css` exactly as it is written there. The variable font is called `Tideline Variable`.
+- `font-weight` takes any number with it: 560 is as good as 600.
 - Don't add `letter-spacing`. Spacing is part of the design. If it looks wrong, change `spacing` and export again.
-- A `kit` stands in for every weight. With a family, ask only for weights it has, or the browser draws the missing ones itself and that looks smeared.
-- Next.js needs the same hint for one cut: add `weight: '100 900'` to `localFont`.
+- The single cut of a `kit` stands in for every weight. With a family, ask only for weights it has, or the browser draws the missing ones itself and that looks smeared.
+- Next.js needs the same hint for one cut: `weight: '100 900'` in `localFont`.
 - Preload the one file the first screen needs.
 - Then open the page and look at it. Check that the font really loads and that headings are not in the fallback font.
 
@@ -51,4 +57,4 @@ Tailwind 4: `@theme { --font-display: 'Tideline', system-ui, sans-serif; }`, the
 
 ## Not possible
 
-No scripts besides Latin, no serif or script faces, no variable font, no hinting. Text in other scripts needs a fallback font, so name one in `font-family`.
+No scripts besides Latin, no serif or script faces, no hinting. The variable font changes in weight only. Text in other scripts needs a fallback font, so name one in `font-family`.

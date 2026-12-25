@@ -3,15 +3,16 @@
  * changes, cut from the outlines of the current design.
  */
 import { bounds, cast } from '../engine/geometry.js'
-import { kerning } from '../engine/font.js'
+import { kerning } from '../engine/positions.js'
 import { pathData } from '../engine/text.js'
 import { studio, sketch, glyphName, type Engine } from './live'
-import { needs, type Design, type Glyph } from './types'
+import { pureInk } from './pure'
+import { needs, skeletons, type Design, type Glyph } from './types'
 
 const W = 200,
   H = 116
 type Cap = Glyph['caps'][number]
-type Shape = { g: Glyph; ink: Glyph['contours']; x: number; box: number[] }
+type Shape = { name: string; g: Glyph; ink: Glyph['contours']; x: number; box: number[] }
 type Scene = {
   shapes: Shape[]
   /** Font units at the center of the card, and pixels per unit. */
@@ -46,6 +47,9 @@ class Marks {
   upright(x: number, y1: number, y2: number) {
     const t = 6 / this.zoom
     return this.line(x, y1, x, y2) + this.line(x - t, y1, x + t, y1) + this.line(x - t, y2, x + t, y2)
+  }
+  trace(ink: Glyph['contours'], x = 0) {
+    return `<path d="${pathData(ink, this.X(x), this.Y(0), this.zoom)}"/>`
   }
   ring(x: number, y: number, r: number) {
     return `<circle class="construction" cx="${this.X(x).toFixed(1)}" cy="${this.Y(y).toFixed(1)}" r="${(r * this.zoom).toFixed(1)}"/>`
@@ -98,7 +102,39 @@ const rest = (s: Shape) => {
   return wall(s.ink, y + 2)
 }
 
+/** The letter that shows best what makes a typeface different. */
+const telling: Record<string, string> = {
+  geometric: 'G',
+  deco: 'e',
+  classic: 'Q',
+  humanist: 't',
+  soft: 'E',
+  gothic: 'C',
+  grotesque: 'R',
+  quirky: 'y',
+  highway: 'k',
+  square: 'a',
+  poster: 'S',
+  wide: 'O',
+}
+/** The letter as it is, and over it the line it would take in that typeface alone. */
+function toward(t: Tool, key: string): Scene {
+  const s = t.shape(telling[key]),
+    goal = pureInk(t.d, key, s.name),
+    b = goal.length ? bounds(goal) : s.box,
+    shift = midX(s) - (b[0] + b[2]) / 2,
+    low = Math.min(s.box[1], b[1]),
+    high = Math.max(s.box[3], b[3]),
+    wide = Math.max(s.box[2] - s.box[0], b[2] - b[0], 1)
+  return {
+    shapes: [s],
+    at: [midX(s), (low + high) / 2],
+    zoom: Math.min(0.135, 98 / Math.max(1, high - low), 172 / wide),
+    marks: (m) => m.trace(goal, shift),
+  }
+}
 const scenes: Record<string, (t: Tool) => Scene> = {
+  ...Object.fromEntries(skeletons.map((k) => [k, (t: Tool) => toward(t, k)])),
   weight: (t) => {
     const s = t.shape('n'),
       top = s.box[3],
@@ -571,7 +607,7 @@ function bearing(t: Tool, side: 'left' | 'right'): Scene {
   const other = t.engine.draw('n', t.d),
     ink = other.contours,
     gap = other.advance
-  const twin = (x: number): Shape => ({ g: other, ink, x, box: bounds(ink) })
+  const twin = (x: number): Shape => ({ name: 'n', g: other, ink, x, box: bounds(ink) })
   const n = side === 'left' ? twin(-gap) : twin(s.g.advance)
   const edgeX = side === 'left' ? 0 : s.g.advance,
     from = side === 'left' ? n.x + n.box[2] : s.box[2],
@@ -600,6 +636,7 @@ export function paintCut(node: Element, key: string, design: Design, letter: str
       const g = engine.draw(own, d),
         ink = engine.flatten(own, d)
       return {
+        name: own,
         g: g.caps.length || !g.parts ? g : borrow(engine, g, d),
         ink,
         x,

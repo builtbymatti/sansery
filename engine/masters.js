@@ -1,7 +1,9 @@
 /** Reads engine/masters.bin and blends its drawings at any point of the design space. */
 import { gunzipSync, strFromU8 } from 'fflate'
+import { openSkeletons } from './skeleton.js'
 
-export function openMasters(packed) {
+/** `skeletons` holds the other typefaces. Without them, only the base can be drawn. */
+export function openMasters(packed, skeletons) {
   const raw = packed[0] === 0x1f && packed[1] === 0x8b ? gunzipSync(packed) : packed
   const size = new DataView(raw.buffer, raw.byteOffset).getUint32(0, true)
   const head = JSON.parse(strFromU8(raw.subarray(4, 4 + size)))
@@ -12,7 +14,14 @@ export function openMasters(packed) {
     const [start, bytes] = head.blobs[tag]
     return body.slice(start * 2, start * 2 + bytes)
   }
-  return { ...head, data, ids, blob, glyphCache: new Map() }
+  return {
+    ...head,
+    data,
+    ids,
+    blob,
+    glyphCache: new Map(),
+    skeletons: skeletons && openSkeletons(skeletons),
+  }
 }
 
 function normal([, min, base, max, curve], value) {
@@ -94,11 +103,11 @@ export function instance(m, id, weights) {
       ys[i] += s * d[q + 1]
     }
   }
-  level(r, xs, ys)
+  plumb(r, xs, ys)
   return { ...r, xs, ys, advance }
 }
 /** Between the masters, bars and stems end up a hair off level. That shows as a step in large letters. */
-function level({ on, ends }, xs, ys) {
+function plumb({ on, ends }, xs, ys) {
   const rounder = (a, b) => (Math.abs(a - Math.round(a)) <= Math.abs(b - Math.round(b)) ? a : b)
   let start = 0
   for (const end of ends) {

@@ -545,12 +545,15 @@ function straight(a, b) {
 }
 
 /**
- * Thicken or thin a contour. push(nx, ny) is a linear map from a normal to a
- * displacement, so horizontal and vertical strokes can change separately.
+ * Thicken or thin a contour. push(nx, ny, x, y) is a linear map from a normal to a
+ * displacement, so horizontal and vertical strokes can change separately. It also gets
+ * the place, for what differs between the parts of a letter.
  * Smooth points and handles follow their averaged normal. Hard corners are
- * solved so that straight edges keep their direction.
+ * solved so that straight edges keep their direction. Sharp ones only move so far, or they
+ * would turn into spikes. With `closing`, both sides of a sharp notch go on until they cross
+ * instead, and whoever asks for that has to unite the outline.
  */
-export function offset(contour, push) {
+export function offset(contour, push, closing = false) {
   const pts = [],
     curve = []
   for (const s of contour) {
@@ -570,7 +573,9 @@ export function offset(contour, push) {
   if (!normals.some(Boolean)) return contour
   for (let pass = 0; pass < 2; pass++)
     for (let i = 0; i < n; i++) normals[i] ??= normals[(i + n - 1) % n]
-  const smooth = []
+  const smooth = [],
+    // Where the second side of a sharp notch starts.
+    others = new Map()
   const moved = pts.map(([x, y], i) => {
     const [ax, ay] = normals[(i + n - 1) % n],
       [bx, by] = normals[i]
@@ -578,11 +583,11 @@ export function offset(contour, push) {
     smooth.push(curve[i] !== null && dot > 0.985)
     if (curve[i] === null || dot > 0.93) {
       const k = 1 / Math.max(0.35, 1 + dot)
-      const [dx, dy] = push((ax + bx) * k, (ay + by) * k)
+      const [dx, dy] = push((ax + bx) * k, (ay + by) * k, x, y)
       return [x + dx, y + dy]
     }
-    const p = push(ax, ay),
-      q = push(bx, by)
+    const p = push(ax, ay, x, y),
+      q = push(bx, by, x, y)
     const pa = p[0] * ax + p[1] * ay,
       qb = q[0] * bx + q[1] * by
     const det = ax * by - ay * bx
@@ -597,6 +602,10 @@ export function offset(contour, push) {
     const far = Math.hypot(dx, dy),
       limit = 2.4 * Math.max(Math.hypot(...p), Math.hypot(...q))
     if (far > limit) {
+      if (closing && det > 0 && pa + qb > 0) {
+        others.set(i, [x + q[0], y + q[1]])
+        return [x + p[0], y + p[1]]
+      }
       dx *= limit / far
       dy *= limit / far
     }
@@ -615,20 +624,26 @@ export function offset(contour, push) {
       moved[j][1] + (moved[k][1] - moved[j][1]) * r,
     ]
   }
-  const out = []
+  const out = [],
+    crossed = new Set()
   for (let i = 0; i < n; i++) {
     if (curve[i] === null) continue
-    const [x, y] = moved[i]
+    const [x, y] = others.get(i) ?? moved[i]
+    if (others.has(i)) crossed.add(out.length)
     if (curve[i]) out.push(quad(x, y, ...moved[i + 1], ...moved[(i + 2) % n]))
     else out.push(line(x, y, ...moved[(i + 1) % n]))
   }
-  return pullBack(contour, out)
+  return pullBack(contour, out, crossed)
 }
-/** A corner that slid back along a curve must not leave that curve's handles sticking out. */
-function pullBack(before, after) {
+/**
+ * A corner that slid back along a curve must not leave that curve's handles sticking out. The sides of a
+ * notch that have `crossed` stay, and only get a line from one to the other.
+ */
+function pullBack(before, after, crossed) {
   const n = after.length,
     gone = new Set()
   for (let i = 0; i < n; i++) {
+    if (crossed.has(i)) continue
     const h = (i + n - 1) % n
     const [ax, ay] = heading(before[h], 1),
       [bx, by] = heading(before[i], 0)
@@ -704,7 +719,15 @@ function pullBack(before, after) {
       break
     }
   }
-  return gone.size ? after.filter((_, i) => !gone.has(i)) : after
+  if (!gone.size && !crossed.size) return after
+  return after.flatMap((s, i) => {
+    if (gone.has(i)) return []
+    if (!crossed.has(i)) return [s]
+    let h = i
+    do h = (h + n - 1) % n
+    while (gone.has(h))
+    return [line(after[h].x2, after[h].y2, s.x0, s.y0), s]
+  })
 }
 /** Distance along a ray to the first crossing beyond a small gap. */
 export function cast(contours, x, y, dx, dy, far = 2000, near = 1) {

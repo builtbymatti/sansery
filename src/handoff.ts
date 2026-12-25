@@ -19,6 +19,10 @@ export function message(d: Design, { format = 'kit', styles = [], italics, text 
     tool += `, styles ${styles.map((s) => `"${s}"`).join(', ')}${italics ? ' and italics' : ''}`
     command += ` --weights ${styles.join()}${italics ? ' --italics' : ''}`
   }
+  if (format === 'variable' && italics) {
+    tool += ' with italics'
+    command += ' --italics'
+  }
   if (format === 'svg') {
     tool += `, text ${JSON.stringify(text)}`
     command += ` --text '${text.replaceAll("'", `'\\''`)}'`

@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { publicEditor, readDesign, toLine } from '../engine/link.js'
-import { initial, parseDesign } from '../engine/design.js'
+import { initial, parseDesign, skeletons } from '../engine/design.js'
 import { tools } from '../site/agents.js'
 
 const cli = new URL('../agent/cli.js', import.meta.url).pathname
@@ -75,7 +75,16 @@ test('an agent designs, looks, corrects and exports', () =>
       base: link,
       changes: { points: { n: { 0: [0, 12] } }, locks: ['traps', 'width'] },
     })
-    assert.deepEqual(moved.design.points, { n: { 0: [0, 12] } })
+    // The move belongs to the n of this skeleton, as another one has other points.
+    const [[drawing, moves], ...others] = Object.entries(moved.design.points)
+    assert.match(drawing, /^n\.\.\d+$/)
+    assert.deepEqual([moves, others], [{ 0: [0, 12] }, []])
+    const edited = await call('inspect_letter', { design: moved.link, letter: 'n' })
+    assert.deepEqual(edited.edits.points, { 0: [0, 12] })
+    assert(
+      Math.abs(edited.points[0][2] - letter.points[0][2] - 12) < 0.11,
+      'the point is where it should be',
+    )
 
     // Locked values survive whatever comes next.
     const mixed = await call('design_typeface', {
@@ -141,6 +150,68 @@ test('an agent designs, looks, corrects and exports', () =>
       assert(isError)
       assert.match(content[0].text, words)
     }
+  }))
+
+test('every new typeface gets a skeleton, and a chosen one stays', () =>
+  agent(async ({ call }) => {
+    const shares = ({ design }) =>
+      Object.fromEntries(skeletons.filter((k) => design[k]).map((k) => [k, design[k]]))
+    const make = (changes, base) => call('design_typeface', { changes, ...(base && { base }) })
+    const { start, mixtures } = await call('describe_studio')
+    assert.deepEqual(start.features, ['liga'])
+    assert(mixtures.length > 9 && mixtures.every((m) => /^[a-z]+ \d+(, [a-z]+ \d+)*$/.test(m)))
+
+    // Nobody said a word about it. The name decides, and always the same way.
+    const names = ['Harbor', 'Lantern', 'Meridian', 'Orbit', 'Quill', 'Tundra'],
+      made = await Promise.all(names.map((name) => make({ name })))
+    for (const one of made) {
+      const parts = Object.values(shares(one))
+      assert.equal(
+        parts.reduce((sum, v) => sum + v),
+        100,
+      )
+      assert.match(one.skeleton, /Nobody chose a skeleton/)
+    }
+    assert(new Set(made.map((one) => JSON.stringify(shares(one)))).size > 3, 'they differ')
+    assert.equal((await make({ name: 'Harbor' })).link, made[0].link)
+
+    const chosen = await make({ name: 'Harbor', geometric: 70, deco: 30 })
+    assert.deepEqual([shares(chosen), chosen.skeleton], [{ geometric: 70, deco: 30 }, undefined])
+    assert.deepEqual(shares(await make({ name: 'Harbor', geometric: 0 })), {}, 'neutral on request')
+    // More of one takes from the others, and everything else leaves them alone.
+    assert.deepEqual(shares(await make({ geometric: 90 }, chosen.link)), { geometric: 90, deco: 10 })
+    assert.deepEqual(shares(await make({ weight: 800 }, chosen.link)), { geometric: 70, deco: 30 })
+    assert.deepEqual(shares(await make({ weight: 800 }, 'name=Canal')), {}, 'old links stay as they are')
+  }))
+test('a variable font holds every weight, and its license names the right people', () =>
+  agent(async ({ ask, call }) => {
+    const design = 'name=Canal&humanist=70&gothic=30'
+    const { isError, content } = await ask('export_typeface', {
+      design,
+      format: 'variable',
+      styles: ['400'],
+    })
+    assert(isError)
+    assert.match(content[0].text, /every weight in one file/)
+    const { folder, files } = await call('export_typeface', {
+      design,
+      format: 'variable',
+      italics: true,
+    })
+    assert.deepEqual(files.filter((f) => f.endsWith('.ttf')).sort(), [
+      'CanalVariable-Italic.ttf',
+      'CanalVariable.ttf',
+    ])
+    const read = (file) => readFile(join(folder, file), 'latin1')
+    for (const file of files.filter((f) => f.endsWith('.ttf')))
+      for (const table of ['fvar', 'gvar', 'STAT'])
+        assert((await read(file)).slice(0, 600).includes(table))
+    assert.equal((await read('font.css')).match(/font-weight: 200 900;/g).length, 2)
+    const license = await read('OFL.txt')
+    for (const name of ['Mona Sans', 'Commissioner', 'Public Sans'])
+      assert.match(license, new RegExp(name))
+    assert.doesNotMatch(license, /Jost|TikTok/)
+    assert.match(license, /SIL OPEN FONT LICENSE Version 1\.1/)
   }))
 
 const local = { SANSERY_EDITOR: 'local' }
@@ -262,6 +333,7 @@ test('one command builds a font from a link', async () => {
     await refused(/Layouts are word/, 'build', link, '--format', 'picture', '--layout', 'grid')
     await refused(/no weight "123".*400 Regular/, 'build', link, '--weights', '123')
     await refused(/come as a family/, 'build', link, '--weights', '400', '--format', 'ttf')
+    await refused(/every weight/, 'build', link, '--weights', '400', '--format', 'variable')
     // Weights by name, and a home folder that no shell has filled in.
     await promisify(execFile)(process.execPath, [cli, 'build', link, '--weights', 'bold, 900'], {
       env: { ...process.env, HOME: out, USERPROFILE: out, SANSERY_OUT: '~/Fonts' },

@@ -42,7 +42,7 @@ test('the defaults behind every link that is out there stay the same', () => {
   const now = Object.keys(controls).map((k) => k + '=' + initial[k])
   assert.deepEqual(
     now,
-    'weight=535 width=101 grade=0 slant=0 optical=60 xHeight=0 capHeight=0 ascender=0 descender=0 waist=0 squareness=0 aperture=0 contrast=0 stress=0 terminal=0 stemCut=0 roundness=0 flare=0 traps=26 trapWidth=35 trapShape=0 inner=0 corner=0 cornerShape=50 serif=0 serifWeight=60 bracket=0 dots=100 stencil=0 spacing=-20 kerning=100 wordSpace=0 mono=0'.split(
+    'geometric=0 deco=0 classic=0 humanist=0 soft=0 gothic=0 grotesque=0 quirky=0 highway=0 square=0 poster=0 wide=0 weight=535 width=101 grade=0 slant=0 optical=60 xHeight=0 capHeight=0 ascender=0 descender=0 waist=0 squareness=0 aperture=0 contrast=0 stress=0 terminal=0 stemCut=0 roundness=0 flare=0 traps=26 trapWidth=35 trapShape=0 inner=0 corner=0 cornerShape=50 serif=0 serifWeight=60 bracket=0 dots=100 stencil=0 spacing=-20 kerning=100 wordSpace=0 mono=0'.split(
       ' ',
     ),
   )

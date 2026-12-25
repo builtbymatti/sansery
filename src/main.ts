@@ -152,7 +152,7 @@ function start() {
   }
   on('#save', dialogs.saveDesign)
   on('#recipe', dialogs.editText)
-  on('#poster', pictureDialog)
+  on('#save-picture', pictureDialog)
   on('#picture', pictureDialog)
   on('#hand', () => menu('#hand'))
   on('#hand-message', () => copyMessage())

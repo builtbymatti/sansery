@@ -251,7 +251,7 @@ page(
       'editor/#name=My+Sans',
       '100% free and open source',
       'We fix bicycles',
-      '797 glyphs',
+      '796 glyphs',
       'Ink traps',
       'Open it full size',
     ])

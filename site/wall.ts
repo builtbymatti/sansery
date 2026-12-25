@@ -1,7 +1,7 @@
 /** All controls at once. Each cell draws the exact part of a letter that its control changes. */
 import { $, all, calm } from '../src/dom'
 import { paintCut } from '../src/cuts'
-import { clamp, controls, keys, type Design } from '../src/types'
+import { clamp, controls, keys, reshare, skeletons, type Design } from '../src/types'
 import { doc, onSettle, set, settle, toward } from './state'
 
 type Cell = {
@@ -17,6 +17,9 @@ type Cell = {
   held: boolean
   seen: boolean
 }
+/** A value of one control. The typefaces of the skeleton share a hundred percent, so more of one takes from the others. */
+const change = (key: string, v: number) =>
+  skeletons.includes(key) ? reshare(doc.design, { [key]: v }) : { [key]: v }
 export function startWall(halt: () => void) {
   const wall = $('#wall')
   all('.cell', wall).forEach((n) => n.remove())
@@ -43,7 +46,7 @@ export function startWall(halt: () => void) {
   const paint = (c: Cell) => {
     const { min, max, unit } = controls[c.key],
       v = Math.round(c.now)
-    paintCut(c.art, c.key, { ...doc.design, [c.key]: v } as Design, null)
+    paintCut(c.art, c.key, { ...doc.design, ...change(c.key, v) } as Design, null)
     c.value.textContent = v + unit
     c.node.style.setProperty('--at', String((v - min) / (max - min)))
   }
@@ -147,7 +150,7 @@ export function startWall(halt: () => void) {
     function keep(value: number) {
       halt()
       c.goal = value
-      set({ [c.key]: value })
+      set(change(c.key, value))
       settle()
       c.node.classList.add('kept')
       setTimeout(() => c.node.classList.remove('kept'), 500)

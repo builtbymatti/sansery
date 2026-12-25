@@ -5,9 +5,9 @@ import { Worker, isMainThread, workerData, parentPort } from 'node:worker_thread
 import { readFileSync } from 'node:fs'
 import { openMasters } from '../engine/masters.js'
 import { Studio } from '../engine/outline.js'
-import { controls, initial } from '../engine/design.js'
+import { controls, initial, skeletons } from '../engine/design.js'
 import { calmDesign, faults, weightOf } from '../engine/check.js'
-import { bounds } from '../engine/geometry.js'
+import { bounds, tidy, unite } from '../engine/geometry.js'
 
 if (isMainThread) {
   const total = +(process.argv[2] ?? 600),
@@ -55,7 +55,8 @@ if (isMainThread) {
         .map((e) => e.join(' '))
         .join(', '),
     )
-    for (const f of list.slice(0, 2)) console.log('   ', f.name, JSON.stringify(f.patch))
+    for (const f of process.env.ALL ? list : list.slice(0, 2))
+      console.log('   ', f.name, JSON.stringify(f.patch))
   }
   const closed = (tally.closed?.length ?? 0) / drawn,
     share = Object.values(tally).flat().length / drawn - closed
@@ -65,16 +66,22 @@ if (isMainThread) {
 } else {
   let state = workerData.seed * 7919 + 17
   const random = () => (state = (state * 48271) % 2147483647) / 2147483647
-  const studio = new Studio(
-    openMasters(new Uint8Array(readFileSync(new URL('../engine/masters.bin', import.meta.url)))),
-  )
+  const read = (name) => new Uint8Array(readFileSync(new URL('../engine/' + name, import.meta.url)))
+  const studio = new Studio(openMasters(read('masters.bin'), read('skeletons.bin')))
   const names = studio.m.glyphs.filter((n) => {
     const g = studio.draw(n, initial)
     return !g.parts && g.contours.length && n !== '.notdef'
   })
   const plain = new Studio(studio.m)
+  /** One drawing, also for letters that a mixture puts together from parts. Those may overlap. */
+  const whole = (one, n, d) => {
+    const g = one.draw(n, d)
+    if (!g.parts) return g
+    const parts = one.flatten(n, d)
+    return { ...g, contours: tidy(unite(parts) ?? parts) }
+  }
   const reference = (n, d) => {
-    const { contours } = plain.draw(n, calmDesign(d)),
+    const { contours } = whole(plain, n, calmDesign(d)),
       b = bounds(contours)
     return { ink: weightOf(contours), w: b[2] - b[0] }
   }
@@ -83,8 +90,11 @@ if (isMainThread) {
     ms = 0
   for (let i = 0; i < workerData.count; i++) {
     const patch = {}
+    // The base alone, one other typeface, or a mixture of two or three.
+    for (let n = Math.floor(random() * 4); n > 0; n--)
+      patch[skeletons[Math.floor(random() * skeletons.length)]] = Math.ceil(random() * 100)
     for (const [k, c] of Object.entries(controls))
-      if (['weight', 'width', 'optical'].includes(k) || random() < 0.3) {
+      if (!skeletons.includes(k) && (['weight', 'width', 'optical'].includes(k) || random() < 0.3)) {
         const extreme = random() < 0.25
         patch[k] = extreme
           ? random() < 0.5
@@ -96,7 +106,7 @@ if (isMainThread) {
     const t = performance.now()
     const glyphs = names.map((n) => {
       try {
-        return studio.draw(n, d)
+        return whole(studio, n, d)
       } catch (e) {
         return { error: e, name: n }
       }

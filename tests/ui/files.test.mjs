@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { unzipSync, strFromU8 } from 'fflate'
 import { shots, ui } from './browser.mjs'
-import { initial } from '../../engine/design.js'
+import { initial, opening } from '../../engine/design.js'
 
 const download = async (t, go) => {
   const waiting = t.page.waitForEvent('download', { timeout: 20000 })
@@ -44,9 +44,12 @@ ui('every export format works and matches the canvas', async (t) => {
     'FinalTest.json',
     'FinalTest.ttf',
     'FinalTest.woff2',
+    'FinalTestVariable.ttf',
+    'FinalTestVariable.woff2',
     'OFL.txt',
     'font.css',
     'specimen.html',
+    'variable.css',
   ])
   assert.equal(JSON.parse(strFromU8(files['FinalTest.json'])).name, 'Final Test')
   assert.equal(await t.text('#name'), 'Final Test')
@@ -105,6 +108,71 @@ ui('a family with italics', async (t) => {
       (s) => `ttf/SignalSans-${s}.ttf`,
     ),
   )
+})
+
+ui('a variable font has every weight in one file', async (t) => {
+  const { page } = t
+  await page.click('#export')
+  await page.check('input[value="variable"]')
+  assert(await page.locator('#italics').isVisible())
+  assert(!(await page.locator('#weights').isVisible()), 'there are no weights to choose')
+  await page.check('#italics')
+  await t.shot('export-variable')
+  const zip = await download(t, () => page.click('#submit')),
+    files = unzipSync(zip.data)
+  assert.equal(zip.name, 'SignalSans-variable.zip')
+  assert.deepEqual(Object.keys(files).sort(), [
+    'OFL.txt',
+    'SignalSans.json',
+    'SignalSansVariable-Italic.ttf',
+    'SignalSansVariable-Italic.woff2',
+    'SignalSansVariable.ttf',
+    'SignalSansVariable.woff2',
+    'font.css',
+    'specimen.html',
+  ])
+  // Every weight has its own width, and the one on the canvas is the same as there.
+  const [own, live, ...rising] = await page.evaluate(
+    async ([bytes, weight]) => {
+      const face = new FontFace('Every', new Uint8Array(bytes), { weight: '200 900' })
+      document.fonts.add(await face.load())
+      const probe = document.createElement('div')
+      probe.style.cssText = 'position:fixed;left:0;top:0;font-size:200px;white-space:pre'
+      probe.textContent = 'Hamburg 0123'
+      document.body.append(probe)
+      const wide = (family, weight) => {
+        probe.style.fontFamily = family
+        probe.style.fontWeight = weight
+        return probe.getBoundingClientRect().width
+      }
+      return [
+        wide('Every', weight),
+        wide(getComputedStyle(document.querySelector('#sample')).getPropertyValue('--live'), 400),
+        ...[200, 350, 500, 650, 800, 900].map((w) => wide('Every', w)),
+      ]
+    },
+    [[...files['SignalSansVariable.woff2']], opening.weight],
+  )
+  assert(Math.abs(own - live) < 2, own + ' ' + live)
+  for (let i = 1; i < rising.length; i++) assert(rising[i] > rising[i - 1] + 4, String(rising))
+  // The test page moves through the weights as well.
+  await writeFile(shots + '/variable.html', files['specimen.html'])
+  await page.goto(pathToFileURL(shots + '/variable.html').href)
+  await page.evaluate(() => document.fonts.ready)
+  const width = () =>
+    page
+      .locator('.all p')
+      .last()
+      .evaluate((n) => {
+        const range = document.createRange()
+        range.selectNodeContents(n)
+        return range.getBoundingClientRect().width
+      })
+  const before = await width()
+  await page.locator('#weight').fill('900')
+  assert.equal(await page.textContent('output'), '900')
+  assert((await width()) > before * 1.03)
+  await t.shot('variable')
 })
 
 ui('designs can be renamed, saved, opened and edited as text', async (t) => {
@@ -183,5 +251,5 @@ ui('damaged storage does not block the start', async (t) => {
   await page.reload()
   await page.waitForSelector('#sample')
   await t.rest()
-  assert.equal(await t.value('weight'), 535)
+  assert.equal(await t.value('weight'), initial.weight)
 })

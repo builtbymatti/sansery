@@ -4,7 +4,7 @@ import { download } from './export'
 import { sketch } from './live'
 import { modal } from './modal'
 import { doc } from './model'
-import { initial, same, slug } from './types'
+import { initial, opening, same, slug } from './types'
 import { picture } from '../engine/picture.js'
 
 const choice = { layout: 'word', shape: 'wide' as 'wide' | 'square', swapped: false }
@@ -61,7 +61,8 @@ export function pictureDialog() {
   const d = doc.design
   // Without changes since the design was opened, it is compared with the one all others grow out of.
   const before = same(doc.start, d) ? initial : doc.start,
-    changed = !same({ ...before, name: '' }, { ...d, name: '' })
+    // The first design of the editor is nobody's change.
+    changed = ![before, opening].some((other) => same({ ...other, name: '' }, { ...d, name: '' }))
   if (!changed && choice.layout === 'compare') choice.layout = 'word'
   const light = () => (document.documentElement.dataset.theme === 'light') !== choice.swapped
   const draw = () =>

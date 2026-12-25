@@ -36,8 +36,11 @@ ui(
     await page.waitForTimeout(90)
     await page.click('.preset[data-index="0"]')
     await page.waitForTimeout(900)
-    assert.equal(await t.value('weight'), designs[0].values.weight ?? initial.weight)
-    assert.equal((await t.saved()).weight, designs[0].values.weight ?? initial.weight)
+    const first = designs[0].values.weight ?? initial.weight
+    assert.equal((await t.saved()).weight, first)
+    await page.click('[data-group="shape"]')
+    await page.waitForTimeout(450)
+    assert.equal(await t.value('weight'), first)
     // A dialog without a field gives focus to its title.
     await page.keyboard.press('Escape')
     await page.keyboard.press('?')

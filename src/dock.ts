@@ -1,13 +1,22 @@
 /** The shelf of control cards: scrolling, groups, sorting, pins, locks and the loupe. */
-import { $, all, btn, calm, input, item, notify, read, store, track } from './dom'
+import { $, all, calm, input, item, notify, read, store, track } from './dom'
 import { icon, type Icon } from './icons'
-import { change, commit, doc, onPaint, repaint } from './model'
+import { commit, doc, onPaint, repaint } from './model'
 import { paintCut } from './cuts'
-import { bearings, clamp, familyOnly, groups, keys, needs, specs, type Design } from './types'
-import { stem } from '../engine/outline.js'
+import { paintAtlas, startAtlas } from './atlas'
+import {
+  available,
+  homeOf,
+  locked,
+  own,
+  resetValue,
+  scope,
+  setValue,
+  toggleLock,
+  valueOf,
+} from './values'
+import { bearings, clamp, groups, keys, needs, opening, skeletons, specs, type Design } from './types'
 
-/** The letter that the cards edit, or null for the whole family. */
-export const scope = { glyph: null as string | null }
 const everything = [...keys, ...Object.keys(bearings)]
 const cards = new Map<string, HTMLElement>()
 const seen = new Set<string>(),
@@ -18,69 +27,46 @@ let order: string[] = [],
   railName = 'axes',
   rails: Record<string, () => void> = {}
 
-const own = () => (scope.glyph ? stem(scope.glyph) : null)
-/** Value on the card: the family value plus the offset of the open letter. */
-export function valueOf(key: string, d: Design = doc.design) {
-  const letter = own(),
-    offset = letter ? (d.glyphs[letter]?.[key] ?? 0) : 0
-  const { min, max } = specs[key]
-  return clamp((d[key] ?? 0) + offset, min, max)
-}
-export function setValue(key: string, value: number, live = false) {
-  const { min, max, label } = specs[key]
-  const next = clamp(Math.round(value), min, max)
-  const letter = own()
-  if (letter) {
-    const edits = { ...doc.design.glyphs[letter] }
-    const offset = next - (doc.design[key] ?? 0)
-    if (offset) edits[key] = offset
-    else delete edits[key]
-    return change({ glyphs: { ...doc.design.glyphs, [letter]: edits } }, live)
-  }
-  if (doc.design.locks.includes(key)) return
-  const patch: Record<string, number> = { [key]: next }
-  const need = needs[key]
-  if (need && next !== doc.design[key]) {
-    const [other, value] = need
-    if ((value ? doc.design[other] === 0 : doc.design[other] > 0) && !doc.design.locks.includes(other)) {
-      patch[other] = value
-      notify(
-        value
-          ? specs[other].label + ' turned on, ' + label.toLowerCase() + ' needs it'
-          : specs[other].label + ' turned off, they share the same corners',
-      )
-    }
-  }
-  change(patch, live)
-}
-/** Where a value goes back to: the family for a letter, the opened design for the family. */
-const homeOf = (key: string) => (own() ? (doc.design[key] ?? 0) : (doc.start[key] ?? specs[key].base))
-export const resetValue = (key: string) => setValue(key, homeOf(key))
-const locked = (key: string) => !own() && doc.design.locks.includes(key)
-function toggleLock(key: string) {
-  const list = new Set(doc.design.locks)
-  if (list.has(key)) list.delete(key)
-  else list.add(key)
-  change({ locks: [...list] })
-  notify(
-    specs[key].label +
-      (list.has(key) ? ' is locked. Presets and shuffle leave it alone.' : ' is unlocked'),
-  )
-}
-const available = (key: string) => (own() ? !familyOnly.includes(key) : !(key in bearings))
-
 /** While this is a set, the shelf shows only controls that differ from the default, or from the family. */
 let only: Set<string> | null = null
 const differing = () => {
-  const letter = own()
+  const letter = own(),
+    d = doc.design,
+    // The first design is nobody's change either. Its shares only mean something together.
+    mixed = skeletons.some((k) => d[k] !== opening[k])
   return everything.filter(
     (k) =>
       available(k) &&
-      (letter ? doc.design.glyphs[letter]?.[k] : !(k in bearings) && doc.design[k] !== specs[k].base),
+      (letter
+        ? d.glyphs[letter]?.[k]
+        : skeletons.includes(k)
+          ? mixed && d[k]
+          : !(k in bearings) && d[k] !== specs[k].base && d[k] !== opening[k]),
   )
 }
+/** The map stands for the shares of all typefaces. Their own cards come out behind it on request. */
+const atlas = () => $('#atlas')
+let exact = false,
+  leading: string[] = []
 const hideCards = () => {
-  for (const [key, node] of cards) node.hidden = !available(key) || Boolean(only && !only.has(key))
+  for (const [key, node] of cards)
+    node.hidden =
+      !available(key) ||
+      (only ? !only.has(key) : !exact && skeletons.includes(key) && !pins.includes(key))
+  atlas().hidden = Boolean(only)
+}
+function showShares(on: boolean) {
+  exact = on
+  // Nothing is stored before someone chooses it.
+  if (on !== read<boolean>('shares', false)) store('shares', on)
+  // Those that take part come first. They keep their places while the shares change.
+  if (on) leading = [...skeletons].sort((a, b) => valueOf(b) - valueOf(a))
+  $('#shares').setAttribute('aria-expanded', String(on))
+  $('#shares').title = on ? 'Hide the exact shares' : 'Show the exact shares'
+  arrange()
+  hideCards()
+  navigation()
+  repaint()
 }
 let counted: unknown[] = []
 /** Cards never vanish under the hand: what is back to normal leaves when the list is opened again. */
@@ -110,20 +96,23 @@ export function showChanged(on: boolean) {
 export const axes = () => $('#axes')
 const shownCards = () => all('.axis:not([hidden])', axes())
 const groupOf = (key: string) => (pins.includes(key) ? 'pinned' : specs[key].group)
+/** The first card of a group that is on the shelf, or the map, which begins the first one. */
+const headOf = (node: HTMLElement) => (node === atlas() ? 'skeleton' : groupOf(node.dataset.key!))
+const shownHeads = () => all('#atlas:not([hidden]), .axis:not([hidden])', axes())
 function arrange() {
+  const names = Object.keys(groups),
+    within = (k: string) => (skeletons.includes(k) ? leading : order).indexOf(k)
   const list = [...order].sort((a, b) => {
     const p = pins.indexOf(a),
       q = pins.indexOf(b)
     if (p >= 0 || q >= 0) return (p < 0 ? 999 : p) - (q < 0 ? 999 : q)
-    const names = Object.keys(groups)
-    return (
-      names.indexOf(specs[a].group) - names.indexOf(specs[b].group) ||
-      order.indexOf(a) - order.indexOf(b)
-    )
+    return names.indexOf(specs[a].group) - names.indexOf(specs[b].group) || within(a) - within(b)
   })
   // Side spaces come first, they are what a single letter needs most.
   if (own()) list.sort((a, b) => Number(b in bearings) - Number(a in bearings))
-  axes().append(...list.map((k) => cards.get(k)!))
+  const before = list.filter((k) => pins.includes(k) || (own() && k in bearings)),
+    after = list.filter((k) => !before.includes(k))
+  axes().append(...before.map((k) => cards.get(k)!), atlas(), ...after.map((k) => cards.get(k)!))
   $('[data-group="pinned"]').hidden = !pins.some(available)
 }
 /** Show the right cards for the family or for one letter. */
@@ -141,7 +130,7 @@ export function setScope(glyph: string | null) {
     arrange()
     // The tabs follow the order of the cards.
     const spacing = $('[data-group="space"]'),
-      anchor = own() ? $('[data-group="shape"]') : $('.tools .sep')
+      anchor = own() ? $('[data-group="skeleton"]') : $('.tools .sep')
     anchor.before(spacing)
     axes().scrollLeft = 0
   }
@@ -159,11 +148,11 @@ export function navigation() {
   let group = ''
   if (railName === 'axes') {
     const edge = node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)
-    const list = shownCards()
+    const list = shownHeads()
     // At the far end the last group counts, even if its first card cannot reach the edge.
-    const goal = goalGroup && list.some((c) => groupOf(c.dataset.key!) === goalGroup) ? goalGroup : ''
+    const goal = goalGroup && list.some((c) => headOf(c) === goalGroup) ? goalGroup : ''
     const first = list.find((c) => c.getBoundingClientRect().right > edge + c.offsetWidth * 0.4)
-    group = only ? '' : goal || (first ? groupOf(first.dataset.key!) : '')
+    group = only ? '' : goal || (first ? headOf(first) : '')
   }
   $('#changed').setAttribute('aria-pressed', String(railName === 'axes' && Boolean(only)))
   fades()
@@ -224,16 +213,18 @@ export function travel(rail: HTMLElement, to: number, smooth = true) {
 }
 export function scrollToCard(node: HTMLElement, smooth = true) {
   const rail = axes(),
-    pad = parseFloat(getComputedStyle(rail).paddingLeft)
+    pad = parseFloat(getComputedStyle(rail).paddingLeft),
+    // On a phone held sideways the shelf begins in the middle of the window.
+    begin = node.offsetParent === rail.offsetParent ? rail.offsetLeft : 0
   rail.scrollTo({
-    left: node.offsetLeft - pad,
+    left: node.offsetLeft - begin - pad,
     behavior: smooth && !calm.matches ? 'smooth' : 'instant',
   })
 }
 export function openGroup(name: string) {
   if (railName !== 'axes') openRail('axes')
   if (only) showChanged(false)
-  const first = shownCards().find((c) => groupOf(c.dataset.key!) === name)
+  const first = shownHeads().find((c) => headOf(c) === name)
   if (!first) return
   goalGroup = name
   scrollToCard(first)
@@ -245,6 +236,7 @@ export function reveal(key: string) {
   openRail('axes')
   const node = cards.get(key)!
   if (node.hidden) showChanged(false)
+  if (node.hidden) showShares(true)
   goalGroup = groupOf(key)
   scrollToCard(node)
   navigation()
@@ -256,6 +248,7 @@ function paint(d: Design) {
   countChanges()
   if (railName !== 'axes' || document.documentElement.classList.contains('focus')) return
   const focused = document.activeElement
+  if (seen.has('atlas')) paintAtlas(d)
   for (const key of everything) {
     const node = cards.get(key)!
     if (node.hidden) continue
@@ -395,7 +388,8 @@ function reorder(card: HTMLElement, target: number) {
   if (pins.includes(key)) {
     pins = [...list, ...pins.filter((k) => !list.includes(k))]
     store('pins', pins)
-  } else {
+  } else if (skeletons.includes(key)) leading = list
+  else {
     const slots = order.map((k, i) => (list.includes(k) ? i : -1)).filter((i) => i >= 0)
     list.forEach((k, i) => (order[slots[i]] = k))
     store('order', order)
@@ -495,7 +489,7 @@ function openMenu(card: HTMLElement, key: string) {
     entries.push([
       locked(key) ? 'open' : 'lock',
       locked(key) ? 'Unlock' : 'Lock value',
-      () => toggleLock(key),
+      () => toggleLock([key], spec.label),
     ])
     entries.push([
       'pin',
@@ -504,6 +498,7 @@ function openMenu(card: HTMLElement, key: string) {
         pins = pins.includes(key) ? pins.filter((k) => k !== key) : [...pins, key]
         store('pins', pins)
         arrange()
+        hideCards()
         goalGroup = groupOf(key)
         scrollToCard(card)
         navigation()
@@ -547,10 +542,9 @@ export function startDock(handlers: Record<string, () => void>) {
   const kept = read<string[]>('pins', [])
   pins = Array.isArray(kept) ? kept.filter((k) => keys.includes(k)) : []
   for (const [key, node] of cards) {
-    node.hidden = !available(key)
     installLoupe($('.window', node), key)
     installGrip(node, key)
-    $('.hold', node).onclick = () => toggleLock(key)
+    $('.hold', node).onclick = () => toggleLock([key], specs[key].label)
     $('.back', node).onclick = () => {
       resetValue(key)
       // The button leaves with the change it undoes.
@@ -593,12 +587,21 @@ export function startDock(handlers: Record<string, () => void>) {
     }
   }
   $('#changed').onclick = () => showChanged(!(only && railName === 'axes'))
-  arrange()
+  startAtlas()
+  $('#shares').onclick = () => {
+    showShares(!exact)
+    const first = cards.get(leading[0])!
+    // On a phone the map fills the shelf, and what came out is behind it.
+    if (exact && first.getBoundingClientRect().right > axes().getBoundingClientRect().right)
+      scrollToCard(first)
+  }
+  showShares(read<boolean>('shares', false))
   // Only cards on screen are drawn.
   const watcher = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {
-        const key = (e.target as HTMLElement).dataset.key!
+        const node = e.target as HTMLElement,
+          key = node.dataset.key ?? node.id
         if (e.isIntersecting) seen.add(key)
         else seen.delete(key)
       }
@@ -606,11 +609,12 @@ export function startDock(handlers: Record<string, () => void>) {
     },
     { root: axes(), rootMargin: '0px 120px' },
   )
-  for (const node of cards.values()) watcher.observe(node)
+  for (const node of [atlas(), ...cards.values()]) watcher.observe(node)
 
   const move = (direction: number) => {
     const node = currentRail(),
-      first = all(':scope > :not([hidden])', node)[0]
+      // The wide cards at the front of some shelves are no measure.
+      first = all(':scope > :not([hidden]):not(.mixer)', node)[0]
     const step = first.offsetWidth + parseFloat(getComputedStyle(node).columnGap)
     goalGroup = ''
     travel(
@@ -672,4 +676,3 @@ export function startDock(handlers: Record<string, () => void>) {
   onPaint(paint)
   navigation()
 }
-export { btn }

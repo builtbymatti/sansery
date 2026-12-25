@@ -26,7 +26,8 @@ Change one or two values per round and compare the pictures. If three rounds don
 | They say            | Try first                                            |
 | ------------------- | ---------------------------------------------------- |
 | looks cheap         | Remove the second effect. `spacing` a little wider   |
-| too generic         | Make the one idea stronger, or `ss05` and `ss06`     |
+| too generic         | Another skeleton, with 70 for one typeface           |
+| looks like X        | Another typeface in the lead. X is in the skeleton   |
 | too heavy, too loud | `weight` down 60 before you touch anything else      |
 | too cold            | `corner` 20 with `inner` 20, or `squareness` down    |
 | too childish        | `roundness` 0 and `corner` 40 instead, `weight` down |

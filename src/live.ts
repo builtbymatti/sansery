@@ -1,8 +1,10 @@
 /** Loads the engine and keeps an installed browser font in step with the design. */
 import { openMasters } from '../engine/masters.js'
 import { Studio } from '../engine/outline.js'
-import { charmap, writeFont } from '../engine/font.js'
+import { charmap, spell } from '../engine/characters.js'
+import { writeFont } from '../engine/font.js'
 import mastersPath from '../engine/masters.bin?url'
+import skeletonsPath from '../engine/skeletons.bin?url'
 import type { Design, Glyph } from './types'
 
 type Masters = {
@@ -19,23 +21,32 @@ export type Engine = {
 export let studio: Engine
 /** A second studio for previews of other designs, so the main cache stays warm. */
 export let sketch: Engine
-export let packed: Uint8Array
+/** The drawings as they were loaded, for the export in the background. */
+export let packed: { masters: Uint8Array; skeletons: Uint8Array }
 
 export async function load() {
-  const response = await fetch(mastersPath)
-  if (!response.ok) throw Error('The drawing engine could not be loaded.')
-  packed = new Uint8Array(await response.arrayBuffer())
-  const masters = openMasters(packed)
+  const [base, skeletons] = await Promise.all(
+    [mastersPath, skeletonsPath].map(async (path) => {
+      const response = await fetch(path)
+      if (!response.ok) throw Error('The drawing engine could not be loaded.')
+      return new Uint8Array(await response.arrayBuffer())
+    }),
+  )
+  packed = { masters: base, skeletons }
+  const masters = openMasters(base, skeletons)
   studio = new Studio(masters) as unknown as Engine
   sketch = new Studio(masters) as unknown as Engine
 }
-export const glyphIds = (design: Design, text: Iterable<string>) => {
+/** Every drawing that a text needs, also letters that join and what is left when they are taken apart. */
+export const glyphIds = (design: Design, text: string) => {
   const map = charmap(studio.m, design.features) as Map<number, number>
   const out = new Set<number>()
   for (const ch of text) {
     const id = map.get(ch.codePointAt(0)!)
     if (id !== undefined) out.add(id)
   }
+  for (const { ch, id } of (spell as any)(studio.m, design, text) as { ch: string; id: number }[])
+    if (ch.length > 1) out.add(id)
   return out
 }
 export function glyphName(design: Design, ch: string) {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { ui } from './browser.mjs'
+import { opening } from '../../engine/design.js'
 
 const enter = async (t, ch) => {
   await t.page.click('[data-view="letter"]')
@@ -19,8 +20,8 @@ ui('points can be dragged, nudged, typed and reset', async (t) => {
   const [x, y] = await knot(t, 0)
   await t.drag(x, y, 34, -21, 'Alt')
   const moved = (await t.saved()).points
-  const [name] = Object.keys(moved)
-  assert.equal(name, 'n')
+  // In a mixture, moves belong to one way of drawing the letter.
+  assert.deepEqual(Object.keys(moved), ['n..0'])
   await t.shot('points')
   assert(await page.locator('#clear-letter').isVisible())
   // The selected point can be read, typed and nudged.
@@ -66,7 +67,7 @@ ui('several points move together and handles stay smooth', async (t) => {
   await page.keyboard.press('Shift+ArrowRight')
   await page.keyboard.press('Shift+ArrowRight')
   await page.waitForTimeout(560)
-  const moves = Object.values((await t.saved()).points.o)
+  const moves = Object.values((await t.saved()).points['o..0'])
   assert(moves.length >= picked && moves.every(([dx, dy]) => dx === 20 && dy === 0))
   await page.keyboard.press('Escape')
   await t.frames()
@@ -76,7 +77,7 @@ ui('several points move together and handles stay smooth', async (t) => {
   await t.rest()
   const h = await page.locator('#canvas .arm').first().boundingBox()
   await t.drag(h.x + h.width / 2, h.y + h.height / 2, 12, 26, 'Alt')
-  assert(Object.keys((await t.saved()).points.o).length >= 2)
+  assert(Object.keys((await t.saved()).points['o..0']).length >= 2)
   await t.shot('handles')
 })
 
@@ -87,7 +88,7 @@ ui('sliders and side spaces belong to one letter', async (t) => {
   assert(await page.locator('.axis[data-key="kerning"]').isHidden())
   await t.number('weight', 700)
   await t.rest()
-  assert.deepEqual((await t.saved()).glyphs, { a: { weight: 165 } })
+  assert.deepEqual((await t.saved()).glyphs, { a: { weight: 700 - opening.weight } })
   assert(await page.locator('.axis[data-key="weight"].edited').count())
   // Drag the right edge.
   const flag = await page.locator('#canvas .flag').nth(1).boundingBox()
@@ -99,7 +100,7 @@ ui('sliders and side spaces belong to one letter', async (t) => {
   await page.click('#scope-all')
   await t.number('weight', 400)
   await page.click('#scope-one')
-  assert.equal(await t.value('weight'), 565)
+  assert.equal(await t.value('weight'), 400 + 700 - opening.weight)
   await t.shot('one-letter')
   await page.click('.axis[data-key="weight"] .grip')
   await page.getByRole('menuitem', { name: 'Same as all letters' }).click()

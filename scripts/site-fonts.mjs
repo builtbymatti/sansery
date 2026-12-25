@@ -2,7 +2,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { init, encode } from 'woff2-encode-wasm'
 import { engine } from '../engine/node.js'
-import { charmap, writeFont } from '../engine/font.js'
+import { charmap } from '../engine/characters.js'
+import { writeFont } from '../engine/font.js'
 import { initial, parseDesign } from '../engine/design.js'
 import { pageFonts } from '../site/fonts.js'
 const chars =

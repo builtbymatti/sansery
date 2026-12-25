@@ -6,7 +6,7 @@
  * by hand always count on top.
  */
 import { fromPoints } from './geometry.js'
-import { advanceOf, instance } from './masters.js'
+import { instance } from './masters.js'
 
 const STEP = 16,
   LOW = -340,
@@ -101,8 +101,9 @@ function meet(a, b) {
   return gap
 }
 /** A letter as the source draws it, at the weight and width of the design. */
-function source(studio, id, w, lean, root) {
-  const { m } = studio
+function source(studio, id, s, lean, root) {
+  const { m } = studio,
+    { w } = s
   const draw = (id, depth) => {
     const g = instance(m, id, w)
     if (g.kind !== 2) return g.count ? fromPoints(g.xs, g.ys, g.on, g.ends) : []
@@ -120,7 +121,8 @@ function source(studio, id, w, lean, root) {
       )
     })
   }
-  const contours = draw(id, 0)
+  const whole = s.kin && studio.alphabet.whole(id, s),
+    contours = whole ? fromPoints(whole.xs, whole.ys, whole.on, whole.ends) : draw(id, 0)
   if (lean)
     for (const c of contours)
       for (const s of c) {
@@ -128,7 +130,7 @@ function source(studio, id, w, lean, root) {
         s.x1 += s.y1 * lean
         s.x2 += s.y2 * lean
       }
-  return sides(contours, advanceOf(m, root, w))
+  return sides(contours, studio.advance(root, s))
 }
 
 /** Signs that stand right next to letters. Letters and figures are always measured. */
@@ -144,10 +146,9 @@ const SKIP = /\.(tf|numr|dnom)|^fraction$/
 export function spacer(studio, d, kern) {
   const { m } = studio
   if (d.mono === 100) return { near: () => false, dotted: () => false, room: () => 0 }
-  const ital = Math.max(0, Math.min(12, d.slant)) / 12,
-    lean = Math.tan(((d.slant - ital * 12) * Math.PI) / 180),
-    { w } = studio.space(d.weight, d.width, d.optical, ital)
-  const place = [d.weight, d.width, d.optical, d.slant].join()
+  const { s, lean, family } = studio.source(d),
+    mixed = !!s.kin
+  const place = [d.weight, d.width, d.optical, d.slant, family].join()
   if (studio.place !== place) {
     studio.place = place
     studio.before = []
@@ -168,18 +169,23 @@ export function spacer(studio, d, kern) {
       const own = d.glyphs?.[name.split('.')[0]] ?? {}
       s = sides(studio.flatten(name, d), glyph.advance, half + (own.left ?? 0), half + (own.right ?? 0))
       s.other = other
+      s.opens = /^(paren|bracket|brace)left/.test(name)
+      s.shuts = /^(paren|bracket|brace)right/.test(name)
       s.point = other && /^(period|comma|colon|semicolon)(\.|$)/.test(name)
+      s.drawn = mixed && m.skeletons.letters.has(name)
       studio.sides.set(glyph, s)
     }
     return s
   }
   const seen = (id) => (now[id] === undefined ? (now[id] = measure(id)) : now[id])
-  const was = (id) => (before[id] ??= source(studio, id, w, lean, root(id)))
+  const was = (id) => (before[id] ??= source(studio, id, s, lean, root(id)))
   const root = (id) => {
     if (roots[id] !== undefined) return roots[id]
     const { parts, base, advance } = studio.draw(m.glyphs[id], d)
+    // A semicolon is put together from signs as well, but it is no comma with an accent.
     const accented =
       parts?.length > 1 &&
+      studio.kinds.get(parts[0].name) !== 'other' &&
       base.advance === advance &&
       parts.slice(1).every((part) => studio.kinds.get(part.name) === 'other')
     return (roots[id] = accented ? root(m.ids.get(parts[0].name)) : id)
@@ -195,31 +201,35 @@ export function spacer(studio, d, kern) {
   const plain = (a, b) => {
     const left = seen(a),
       right = seen(b)
-    if (!left || !right || left.tight + right.least >= plenty + 200 || (left.other && right.other))
-      return 0
+    if (!left || !right || left.tight + right.least >= plenty + 200) return 0
+    // Two signs are left alone, unless they are empty brackets that would close to a box. The base knows
+    // its own signs, but not those that a mixture draws.
+    const empty = left.opens && right.shuts
+    if (left.other && right.other && !empty && !left.drawn && !right.drawn) return 0
     const k = kern(a, b),
       gap = meet(left, right) + k
     if (gap >= plenty) return 0
     // A few heavy or slanted pairs touch in the source already. They get the least room too.
     const room = Math.max(
-      left.point || right.point ? beside : least,
+      left.point || right.point || empty ? beside : least,
       Math.min(PLENTY, meet(was(a), was(b)) + k),
     )
     return Math.max(0, room - gap - TRIFLE) * share
   }
-  /** The dots of i and j are accents as well, but they meet a neighbor all the time. */
+  /** The dots of i and j are accents as well, but they meet a neighbor all the time, as in the word îi. */
   const dotted = (id) => /^[ij](\.|$)/.test(m.glyphs[id]) && root(id) !== id
   const room = (a, b, add = plain(root(a), root(b))) => {
     const dots = dotted(a) || dotted(b)
-    if ((root(a) === a) === (root(b) === b) && !(dotted(a) && dotted(b))) return add
+    if ((root(a) === a) === (root(b) === b) && !(mixed ? dots : dotted(a) && dotted(b))) return add
     const left = seen(a),
       right = seen(b)
     if (!left || !right || left.tight + right.least >= least + 200) return add
     const k = kern(a, b),
       gap = meet(left, right) + k + add
     if (gap >= least) return add
-    // Other accents keep the room that the source gave them, whatever the spacing.
-    const goal = dots ? least : Math.min(least, meet(was(a), was(b)) + k - tighter)
+    // Other accents keep the room that the base gave them, whatever the spacing. A mixture has only
+    // corrections for plain letters, so its accents get the least room of all pairs.
+    const goal = dots || mixed ? least : Math.min(least, meet(was(a), was(b)) + k - tighter)
     return add + Math.max(0, goal - gap - TRIFLE) * share
   }
   return { near: (id) => !!seen(id), root, dotted, plain, room }

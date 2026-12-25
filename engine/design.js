@@ -7,6 +7,7 @@ const define = (group, list) =>
     ]),
   )
 export const groups = {
+  skeleton: 'Skeleton',
   shape: 'Shape',
   heights: 'Heights',
   curves: 'Curves',
@@ -15,7 +16,62 @@ export const groups = {
   serifs: 'Serifs',
   space: 'Spacing',
 }
+const mixed = (label, hint, tip) => [label, 0, 100, 0, '%', hint, tip]
 export const controls = {
+  ...define('skeleton', {
+    geometric: mixed(
+      'Geometric',
+      'Circles and straight lines',
+      'Round bowls, pointed A and wide capitals, the 1920s idea of the future.',
+    ),
+    deco: mixed(
+      'Deco',
+      'Low waist, tall capitals',
+      'Small letters stay low and capitals stand tall, as on old theatre signs.',
+    ),
+    classic: mixed(
+      'Classic',
+      'Roman proportions',
+      'The proportions of a book typeface without its serifs, narrow next to wide.',
+    ),
+    humanist: mixed(
+      'Humanist',
+      'Written by hand once',
+      'Open shapes with a trace of the pen. Friendly and easy to read.',
+    ),
+    soft: mixed(
+      'Soft',
+      'Calm, light and warm',
+      'Gentle curves and small bodies that keep a page quiet.',
+    ),
+    gothic: mixed('Gothic', 'American newspaper', 'Sturdy and plain, from the headlines of the 1900s.'),
+    grotesque: mixed(
+      'Grotesque',
+      'Wide and self-assured',
+      'Closed ends and broad curves, made for large sizes.',
+    ),
+    quirky: mixed(
+      'Quirky',
+      'French with odd corners',
+      'Large small letters, deep joins and shapes with a mind of their own.',
+    ),
+    highway: mixed(
+      'Highway',
+      'Road signs',
+      'Drawn to be read at speed, with cut ends and simple curves.',
+    ),
+    square: mixed(
+      'Square',
+      'Rounded rectangles',
+      'Straight sides and tight corners, for machines and sports.',
+    ),
+    poster: mixed(
+      'Poster',
+      'Tall and narrow',
+      'Tight columns of strokes, made for walls and shop fronts.',
+    ),
+    wide: mixed('Wide', 'Broad and level', 'Stretched letters with flat curves, for calm large words.'),
+  }),
   ...define('shape', {
     weight: [
       'Weight',
@@ -320,6 +376,122 @@ export const controls = {
     ],
   }),
 }
+/** Typefaces that letters can be mixed from. What is missing to 100 comes from the base. */
+export const skeletons = Object.keys(controls).filter((k) => controls[k].group === 'skeleton')
+/**
+ * Mixtures that work, chosen by eye. One typeface leads and another one bends it. Even shares of many
+ * end up in the middle of everything, where all typefaces look the same.
+ */
+export const mixtures = [
+  { geometric: 70, deco: 30 },
+  { geometric: 60, quirky: 40 },
+  { geometric: 70, wide: 30 },
+  { deco: 70, geometric: 30 },
+  { deco: 65, classic: 35 },
+  { deco: 60, square: 40 },
+  { classic: 70, humanist: 30 },
+  { classic: 65, soft: 35 },
+  { classic: 70, wide: 30 },
+  { humanist: 70, gothic: 30 },
+  { humanist: 65, quirky: 35 },
+  { humanist: 55, deco: 45 },
+  { soft: 70, geometric: 30 },
+  { soft: 65, highway: 35 },
+  { soft: 60, classic: 40 },
+  { gothic: 70, grotesque: 30 },
+  { gothic: 65, poster: 35 },
+  { gothic: 60, square: 40 },
+  { grotesque: 70, quirky: 30 },
+  { grotesque: 65, geometric: 35 },
+  { grotesque: 65, poster: 35 },
+  { quirky: 70, highway: 30 },
+  { quirky: 65, poster: 35 },
+  { quirky: 70, grotesque: 30 },
+  { highway: 70, gothic: 30 },
+  { highway: 65, square: 35 },
+  { highway: 60, humanist: 40 },
+  { square: 70, wide: 30 },
+  { square: 65, poster: 35 },
+  { square: 70, geometric: 30 },
+  { poster: 70, square: 30 },
+  { poster: 65, deco: 35 },
+  { poster: 70, grotesque: 30 },
+  { wide: 70, square: 30 },
+  { wide: 65, classic: 35 },
+  { wide: 60, grotesque: 40 },
+]
+/** The mixture of a design in shares from 0 to 1, with the base in front. */
+export function shares(design) {
+  const sum = skeletons.reduce((all, k) => all + design[k], 0),
+    whole = Math.max(100, sum)
+  return [1 - sum / whole, ...skeletons.map((k) => design[k] / whole)]
+}
+/** Whole numbers in the same proportions as `parts` that add up to `total`. */
+function portions(parts, total) {
+  const sum = parts.reduce((all, v) => all + v, 0) || 1,
+    exact = parts.map((v) => (v / sum) * total),
+    out = exact.map(Math.floor),
+    left = Math.round(total - out.reduce((all, v) => all + v, 0))
+  const nearest = exact.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0])
+  for (const [, i] of nearest.slice(0, left)) out[i]++
+  return out
+}
+/** Shares for every typeface. Locked ones keep theirs, `parts` are those of the others and the base. */
+function fill(design, parts, total) {
+  const values = portions(parts, total)
+  return Object.fromEntries(
+    skeletons.map((k, i) => [k, design.locks?.includes(k) ? design[k] : values[i + 1]]),
+  )
+}
+const lockedShare = (design) =>
+  skeletons.reduce((all, k) => all + (design.locks?.includes(k) ? design[k] : 0), 0)
+/** Another mixture for a design. Locked typefaces keep their share, and the others divide the rest. */
+export function remix(design, mixture) {
+  const rest = 100 - skeletons.reduce((all, k) => all + (mixture[k] ?? 0), 0)
+  const parts = [Math.max(0, mixture.base ?? rest), ...skeletons.map((k) => mixture[k] ?? 0)]
+  skeletons.forEach((k, i) => design.locks?.includes(k) && (parts[i + 1] = 0))
+  // Nothing is left of a mixture of locked typefaces but the base.
+  if (!parts.some(Boolean)) parts[0] = 1
+  return fill(design, parts, Math.max(0, 100 - lockedShare(design)))
+}
+/**
+ * Some typefaces get another share, and the rest makes room for them or fills the gap in the
+ * proportions it had. A mixture always adds up to 100.
+ */
+export function reshare(design, wanted) {
+  const open = (k) => !design.locks?.includes(k),
+    set = skeletons.filter((k) => k in wanted && open(k)),
+    room = Math.max(0, 100 - lockedShare(design)),
+    sum = set.reduce((all, k) => all + wanted[k], 0),
+    // Together they can ask for more than there is.
+    next =
+      sum > room
+        ? portions(
+            set.map((k) => wanted[k]),
+            room,
+          )
+        : set.map((k) => wanted[k])
+  const parts = shares(design).map((v, i) => {
+    const k = skeletons[i - 1]
+    return k && (set.includes(k) || !open(k)) ? 0 : v
+  })
+  if (!parts.some((v) => v > 1e-6)) parts[0] = 1
+  return {
+    ...fill(design, parts, Math.max(0, room - sum)),
+    ...Object.fromEntries(set.map((k, i) => [k, next[i]])),
+  }
+}
+/**
+ * A calm mixture for a typeface that nobody chose one for. The same name always gets the same one, so
+ * typefaces differ from each other and not from one day to the next.
+ */
+export function mixtureFor(name) {
+  const calm = mixtures.filter((m) => !m.square && !m.poster && !m.wide)
+  let n = 2166136261
+  for (const c of name.toLowerCase()) n = Math.imul(n ^ c.codePointAt(0), 16777619)
+  n = Math.imul(n ^ (n >>> 15), 2246822507)
+  return calm[((n ^ (n >>> 13)) >>> 0) % calm.length]
+}
 /** Extra adjustments that only make sense for one letter. */
 export const bearings = {
   left: {
@@ -370,6 +542,7 @@ export const alternates = {
   ss04: ['l', 'Flagged l'],
   tnum: ['1', 'Tabular figures'],
   ss08: ['0', 'Barred tabular zero'],
+  liga: ['fi', 'Ligatures'],
 }
 export const weights = {
   200: 'ExtraLight',
@@ -394,36 +567,60 @@ export const defaults = {
  */
 const extras = { name: 'Signal Sans', features: [], locks: [], glyphs: {}, points: {}, pairs: {} }
 export const initial = { ...defaults, ...extras }
+/**
+ * What a new typeface starts with. `initial` is what a design means that leaves something out, so it
+ * can never change: every link and file relies on it.
+ */
+export const opening = {
+  ...initial,
+  geometric: 60,
+  quirky: 40,
+  weight: 540,
+  width: 100,
+  optical: 70,
+  traps: 0,
+  spacing: -16,
+  features: ['liga'],
+}
 export const designs = Object.entries({
-  Grotesk: {},
+  Grotesk: { grotesque: 65, quirky: 35, features: ['liga'] },
   Compact: {
-    weight: 740,
+    poster: 60,
+    grotesque: 40,
+    weight: 720,
     width: 75,
     xHeight: 20,
     optical: 85,
     traps: 22,
+    aperture: 10,
     spacing: -13,
-    features: ['ss05', 'ss07', 'ss01'],
+    features: ['liga', 'ss05', 'ss01'],
   },
   Extended: {
+    wide: 65,
+    geometric: 35,
     weight: 445,
     width: 125,
     xHeight: -12,
     optical: 72,
     traps: 10,
     spacing: -5,
-    features: ['ss09', 'ss02', 'ss01'],
+    features: ['liga', 'ss02', 'ss01'],
   },
   Oblique: {
+    highway: 65,
+    humanist: 35,
     weight: 520,
     width: 99,
     slant: 12,
     optical: 55,
     traps: 22,
     spacing: -15,
-    features: ['ss05', 'ss03'],
+    features: ['liga', 'ss05', 'ss03'],
   },
   Text: {
+    humanist: 65,
+    classic: 35,
     weight: 380,
     width: 98,
     xHeight: -14,
@@ -432,18 +629,22 @@ export const designs = Object.entries({
     spacing: 6,
     aperture: 30,
     terminal: 28,
-    features: ['ss05', 'ss06', 'ss03'],
+    features: ['liga', 'ss05', 'ss06', 'ss03'],
   },
   Display: {
+    quirky: 60,
+    grotesque: 40,
     weight: 885,
     width: 106,
     xHeight: 18,
     optical: 98,
     traps: 40,
     spacing: -21,
-    features: ['ss07', 'ss01'],
+    features: ['liga', 'ss01'],
   },
   Pill: {
+    geometric: 65,
+    soft: 35,
     weight: 620,
     width: 100,
     optical: 30,
@@ -454,8 +655,11 @@ export const designs = Object.entries({
     aperture: 20,
     terminal: 50,
     spacing: 4,
+    features: ['liga'],
   },
   Slab: {
+    geometric: 65,
+    grotesque: 35,
     weight: 520,
     width: 100,
     optical: 40,
@@ -464,9 +668,11 @@ export const designs = Object.entries({
     serifWeight: 78,
     aperture: 10,
     spacing: 0,
-    features: ['ss05'],
+    features: ['liga', 'ss05'],
   },
   Terminal: {
+    highway: 65,
+    square: 35,
     weight: 460,
     width: 100,
     optical: 10,
@@ -476,9 +682,11 @@ export const designs = Object.entries({
     squareness: 46,
     mono: 100,
     spacing: 0,
-    features: ['ss05', 'ss01'],
+    features: ['ss05', 'ss01', 'ss08', 'tnum'],
   },
   Chisel: {
+    classic: 70,
+    deco: 30,
     weight: 470,
     width: 98,
     optical: 70,
@@ -490,9 +698,11 @@ export const designs = Object.entries({
     stemCut: 16,
     aperture: 24,
     spacing: -8,
-    features: ['ss05', 'ss09'],
+    features: ['liga', 'ss05'],
   },
   Hull: {
+    square: 75,
+    wide: 25,
     weight: 780,
     width: 108,
     optical: 60,
@@ -502,9 +712,11 @@ export const designs = Object.entries({
     cornerShape: 0,
     terminal: 0,
     spacing: -6,
-    features: ['ss07', 'ss01'],
+    features: ['liga', 'ss07', 'ss01'],
   },
   Reactor: {
+    grotesque: 65,
+    square: 35,
     weight: 760,
     width: 104,
     optical: 70,
@@ -514,10 +726,12 @@ export const designs = Object.entries({
     squareness: 38,
     waist: -30,
     spacing: -8,
-    features: ['ss01', 'ss07'],
+    features: ['liga', 'ss01'],
   },
   Crate: {
-    weight: 800,
+    poster: 60,
+    gothic: 40,
+    weight: 760,
     width: 88,
     optical: 60,
     traps: 0,
@@ -525,9 +739,11 @@ export const designs = Object.entries({
     squareness: 42,
     corner: 10,
     spacing: 0,
-    features: ['ss01', 'ss07'],
+    features: ['liga', 'ss01'],
   },
   Saloon: {
+    poster: 60,
+    deco: 40,
     weight: 420,
     width: 92,
     optical: 50,
@@ -537,6 +753,7 @@ export const designs = Object.entries({
     serifWeight: 100,
     squareness: 34,
     spacing: 6,
+    features: ['liga'],
   },
 }).map(([label, values]) => ({
   label,
@@ -548,8 +765,12 @@ export function normalizeName(value) {
   const name = value.trim().replace(/ +/g, ' ')
   if (!/^[a-zA-Z0-9][a-zA-Z0-9 -]{0,39}$/.test(name))
     throw Error('Use up to 40 letters, numbers, spaces or hyphens.')
-  if (/mona/i.test(name.replace(/[ -]/g, '')))
-    throw Error('Choose a different name. Mona is reserved by the source typeface.')
+  // Two of the typefaces that letters are made from have reserved their names.
+  const taken = name.replace(/[ -]/g, '').match(/mona|josefinsans/i)?.[0]
+  if (taken)
+    throw Error(
+      `Choose a different name. ${/mona/i.test(taken) ? 'Mona' : 'Josefin Sans'} is reserved by a source typeface.`,
+    )
   return name
 }
 const record = (v) => v && typeof v === 'object' && !Array.isArray(v)

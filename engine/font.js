@@ -1,125 +1,19 @@
 /**
- * Writes a finished design as a static TrueType font. No shaping library or
- * WebAssembly is involved, so the editor can build a small font every frame.
+ * Writes a finished design as a TrueType font. No shaping library or WebAssembly is involved, so the
+ * editor can build a small font every frame. variable.js uses the same tables for a font with all weights.
  */
-import { strToU8 } from 'fflate'
-import { alternates, slug } from './design.js'
-import { kerningRows, scalars } from './masters.js'
-import { spacer } from './spacing.js'
+import { strFromU8, strToU8 } from 'fflate'
+import { Bytes, EM, SCALE, pack } from './bytes.js'
+import { charmap, joins } from './characters.js'
+import { slug } from './design.js'
+import { layoutTable } from './layout.js'
+import { positions } from './positions.js'
+import { sourcesOf } from './sources.js'
 
-export const EM = 2000
-const SCALE = EM / 1000
 const ASCENT = 1090 * SCALE,
   DESCENT = 320 * SCALE
 const STAMP = 3849379200 // Fixed, so the same design always gives the same file.
 
-/** A growing big-endian byte buffer. */
-class Bytes {
-  constructor(size = 256) {
-    this.data = new Uint8Array(size)
-    this.view = new DataView(this.data.buffer)
-    this.length = 0
-  }
-  room(n) {
-    if (this.length + n <= this.data.length) return
-    const next = new Uint8Array(Math.max(this.data.length * 2, this.length + n))
-    next.set(this.data)
-    this.data = next
-    this.view = new DataView(next.buffer)
-  }
-  u8(...list) {
-    this.room(list.length)
-    for (const v of list) this.data[this.length++] = v
-  }
-  u16(...list) {
-    this.room(list.length * 2)
-    for (const v of list) {
-      this.view.setUint16(this.length, v)
-      this.length += 2
-    }
-  }
-  i16(...list) {
-    this.room(list.length * 2)
-    for (const v of list) {
-      this.view.setInt16(this.length, v)
-      this.length += 2
-    }
-  }
-  u32(...list) {
-    this.room(list.length * 4)
-    for (const v of list) {
-      this.view.setUint32(this.length, v)
-      this.length += 4
-    }
-  }
-  bytes(list) {
-    this.room(list.length)
-    this.data.set(list, this.length)
-    this.length += list.length
-  }
-  pad(to) {
-    while (this.length % to) this.u8(0)
-  }
-  done() {
-    return this.data.subarray(0, this.length)
-  }
-}
-
-function sum(bytes) {
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-    whole = bytes.byteLength & ~3
-  let s = 0
-  for (let i = 0; i < whole; i += 4) s = (s + v.getUint32(i)) >>> 0
-  let tail = 0
-  for (let i = 0; i < 4; i++) tail = tail * 256 + (whole + i < bytes.length ? bytes[whole + i] : 0)
-  return (s + tail) >>> 0
-}
-function pack(tables) {
-  const tags = Object.keys(tables).sort(),
-    n = tags.length,
-    power = Math.floor(Math.log2(n))
-  const total = tags.reduce((len, t) => len + ((tables[t].length + 3) & ~3), 12 + 16 * n)
-  const out = new Uint8Array(total),
-    v = new DataView(out.buffer)
-  v.setUint32(0, 0x10000)
-  ;[n, 16 << power, power, n * 16 - (16 << power)].forEach((x, i) => v.setUint16(4 + i * 2, x))
-  let pos = 12 + 16 * n,
-    head = 0
-  tags.forEach((tag, i) => {
-    const table = tables[tag],
-      at = 12 + i * 16
-    out.set(table, pos)
-    out.set(strToU8(tag), at)
-    v.setUint32(at + 4, sum(table))
-    v.setUint32(at + 8, pos)
-    v.setUint32(at + 12, table.length)
-    if (tag === 'head') head = pos
-    pos += (table.length + 3) & ~3
-  })
-  v.setUint32(head + 8, (0xb1b0afba - sum(out)) >>> 0)
-  return out
-}
-
-/** Code points with the chosen alternates as the default letters. */
-const maps = new WeakMap()
-/** Character code to glyph number with alternates applied. Shared, so do not change the result. */
-export function charmap(m, features) {
-  if (!maps.has(m)) maps.set(m, new Map())
-  const kept = maps.get(m),
-    key = [...features].sort().join()
-  if (!kept.has(key)) {
-    if (kept.size > 60) kept.clear()
-    kept.set(key, buildMap(m, features))
-  }
-  return kept.get(key)
-}
-function buildMap(m, features) {
-  const map = new Map(Object.entries(m.cmap).map(([cp, id]) => [+cp, id]))
-  const order = ['tnum', ...Object.keys(alternates).filter((f) => f !== 'tnum')]
-  for (const tag of order)
-    if (features.includes(tag)) for (const [cp, id] of map) map.set(cp, m.features[tag][id] ?? id)
-  return map
-}
 function cmapTable(map) {
   const runs = []
   for (const [cp, id] of [...map].sort((a, b) => a[0] - b[0])) {
@@ -146,44 +40,112 @@ function cmapTable(map) {
   return b.done()
 }
 
-/** Quadratic segments become points. On-curve points halfway between two handles are implied. */
-function toPoints(contour) {
-  const pts = []
-  for (const s of contour) {
-    pts.push([Math.round(s.x0 * SCALE), Math.round(s.y0 * SCALE), 1])
-    if (s.q) pts.push([Math.round(s.x1 * SCALE), Math.round(s.y1 * SCALE), 0])
-  }
-  const clean = pts.filter((p, i) => {
-    const q = pts[(i + pts.length - 1) % pts.length]
-    return !(p[0] === q[0] && p[1] === q[1] && (p[2] === q[2] || !p[2]))
-  })
-  const n = clean.length
-  const kept = clean.filter((p, i) => {
-    if (!p[2]) return true
-    const a = clean[(i + n - 1) % n],
-      b = clean[(i + 1) % n]
-    if (!a[2] && !b[2])
-      return Math.abs(a[0] + b[0] - 2 * p[0]) > 1 || Math.abs(a[1] + b[1] - 2 * p[1]) > 1
-    // Points in the middle of a straight line carry nothing.
-    if (a[2] && b[2]) {
-      const dx = b[0] - a[0],
-        dy = b[1] - a[1]
-      const off = Math.abs(dx * (p[1] - a[1]) - dy * (p[0] - a[0]))
-      return off > 0 || (p[0] - a[0]) * (p[0] - b[0]) > 0 || (p[1] - a[1]) * (p[1] - b[1]) > 0
+/** The letters that a ligature stands for, as the rules of one lookup. */
+function joinsTable(rules) {
+  const firsts = [...new Set(rules.map(({ from }) => from[0]))].sort((a, b) => a - b),
+    b = new Bytes(256)
+  b.u16(1, 6 + firsts.length * 2, firsts.length, ...firsts.map(() => 0))
+  b.u16(1, firsts.length, ...firsts)
+  firsts.forEach((first, i) => {
+    const own = rules.filter(({ from }) => from[0] === first),
+      at = b.length
+    b.view.setUint16(6 + i * 2, at)
+    b.u16(own.length)
+    let next = 2 + own.length * 2
+    for (const { from } of own) {
+      b.u16(next)
+      next += 2 + from.length * 2
     }
-    return true
+    for (const { from, to } of own) b.u16(to, from.length, ...from.slice(1))
   })
-  return kept.length > 2 && kept.some((p) => p[2]) ? kept : kept.length > 3 ? kept : null
+  return b
 }
-function simple(b, contours) {
-  const box = [32767, 32767, -32768, -32768]
-  for (const c of contours)
-    for (const [x, y] of c) {
-      if (x < box[0]) box[0] = x
-      if (y < box[1]) box[1] = y
-      if (x > box[2]) box[2] = x
-      if (y > box[3]) box[3] = y
+/**
+ * The rules of the source with the ligatures of this design. They sit in a lookup that the source has
+ * ready for them, so they come after the marks and languages, and before the alternates.
+ */
+function rulesTable(m, rules) {
+  const old = m.blob('GSUB'),
+    b = new Bytes(old.length + 256)
+  b.bytes(old)
+  const { view } = b,
+    list = view.getUint16(6)
+  // Without ligatures, the feature is there and does nothing.
+  if (!rules.length)
+    for (let i = 0; i < view.getUint16(list); i++) {
+      const at = list + 2 + i * 6
+      if (strFromU8(old.subarray(at, at + 4)) === 'liga')
+        view.setUint16(list + view.getUint16(at + 4) + 2, 0)
     }
+  else {
+    const lookups = view.getUint16(8),
+      lookup = lookups + view.getUint16(lookups + 2 + m.joins * 2),
+      far = lookup + view.getUint16(lookup + 6)
+    b.pad(4)
+    b.view.setUint32(far + 4, b.length - far)
+    b.bytes(joinsTable(rules).done())
+  }
+  return b.done()
+}
+
+/**
+ * Quadratic segments become points: on the curve or not, then x and y in units of the font. On-curve
+ * points halfway between two handles are implied. `rings` is one contour, or the same contour in several
+ * weights. Then every point gets an x and y for each, and it only goes if no weight needs it.
+ */
+export function toPoints(...rings) {
+  const pts = [],
+    size = 1 + rings.length * 2,
+    round = (v) => Math.round(v * SCALE)
+  rings[0].forEach((_, i) => {
+    const all = rings.map((ring) => ring[i])
+    pts.push([1, ...all.flatMap((s) => [round(s.x0), round(s.y0)])])
+    if (all.some((s) => s.q)) pts.push([0, ...all.flatMap((s) => [round(s.x1), round(s.y1)])])
+  })
+  /** Whether something is true in every weight. `x` is where the place of a point starts in the list. */
+  const always = (test) => {
+    for (let x = 1; x < size; x += 2) if (!test(x, x + 1)) return false
+    return true
+  }
+  // Rounding puts some points on the same spot. One of them is enough.
+  const twice = (p, q) => (p[0] === q[0] || !p[0]) && always((x, y) => p[x] === q[x] && p[y] === q[y]),
+    clean = []
+  for (const p of pts) if (!clean.length || !twice(p, clean.at(-1))) clean.push(p)
+  while (clean.length > 1 && twice(clean[0], clean.at(-1))) clean.shift()
+  const kept = []
+  clean.forEach((p, i) => {
+    const a = kept.at(-1) ?? clean.at(-1),
+      b = clean[i + 1] ?? kept[0]
+    let idle = false
+    if (p[0] && b && !a[0] && !b[0])
+      idle = always(
+        (x, y) => Math.abs(a[x] + b[x] - 2 * p[x]) <= 1 && Math.abs(a[y] + b[y] - 2 * p[y]) <= 1,
+      )
+    // Points in the middle of a straight line carry nothing.
+    else if (p[0] && b && a[0] && b[0])
+      idle = always(
+        (x, y) =>
+          (b[x] - a[x]) * (p[y] - a[y]) === (b[y] - a[y]) * (p[x] - a[x]) &&
+          (p[x] - a[x]) * (p[x] - b[x]) <= 0 &&
+          (p[y] - a[y]) * (p[y] - b[y]) <= 0,
+      )
+    if (!idle) kept.push(p)
+  })
+  return kept.length > 2 && kept.some((p) => p[0]) ? kept : kept.length > 3 ? kept : null
+}
+/** The box around contours in the first weight or, with `x`, in another one. */
+export function box(contours, x = 1) {
+  const b = [32767, 32767, -32768, -32768]
+  for (const c of contours)
+    for (const p of c) {
+      if (p[x] < b[0]) b[0] = p[x]
+      if (p[x + 1] < b[1]) b[1] = p[x + 1]
+      if (p[x] > b[2]) b[2] = p[x]
+      if (p[x + 1] > b[3]) b[3] = p[x + 1]
+    }
+  return contours.length ? b : [0, 0, 0, 0]
+}
+function simple(b, contours, box) {
   b.i16(contours.length, ...box)
   let last = -1
   for (const c of contours) b.u16((last += c.length))
@@ -194,7 +156,7 @@ function simple(b, contours) {
   let px = 0,
     py = 0
   for (const c of contours)
-    for (const [x, y, on] of c) {
+    for (const [on, x, y] of c) {
       let f = on
       const dx = x - px,
         dy = y - py
@@ -221,332 +183,30 @@ function simple(b, contours) {
   }
   b.bytes(xs)
   b.bytes(ys)
-  return box
 }
-function composite(b, parts, ids, box) {
+function composite(b, parts, box) {
   b.i16(-1, ...box)
-  parts.forEach(({ name, matrix: [xx, xy, yx, yy], x, y }, i) => {
+  parts.forEach(({ id, matrix: [xx, xy, yx, yy], x, y }, i) => {
     const plain = xx === 1 && yy === 1 && !xy && !yx
     const flags = 1 | 2 | (i < parts.length - 1 ? 32 : 0) | (plain ? 0 : 128) | (i ? 0 : 0x400)
-    b.u16(flags, ids.get(name))
-    b.i16(Math.round(x * SCALE), Math.round(y * SCALE))
+    b.u16(flags, id)
+    b.i16(x, y)
     if (!plain)
       b.i16(...[xx, xy, yx, yy].map((v) => Math.max(-32768, Math.min(32767, Math.round(v * 16384)))))
   })
 }
 
-/** Which pair rows apply to two glyphs, following OpenType lookup order. */
-function kernIndex(m) {
-  return (m.kernIndex ??= m.kern.lookups.map((subs) =>
-    subs.map((s) => {
-      if (s.pairs) return { pairs: new Map(s.pairs.map(([a, list]) => [a, new Map(list)])) }
-      const left = new Map(),
-        right = new Map()
-      s.left.forEach((list, c) => list.forEach((g) => left.set(g, c)))
-      s.right.forEach((list, c) => list.forEach((g) => right.set(g, c)))
-      return { left, right, cols: s.right.length, grid: s.grid }
-    }),
-  ))
-}
-export function pairKern(m, values, a, b) {
-  let total = 0
-  for (const subs of kernIndex(m))
-    for (const s of subs) {
-      if (s.pairs) {
-        const row = s.pairs.get(a)?.get(b)
-        if (row === undefined) continue
-        total += values[row]
-      } else {
-        const c = s.left.get(a)
-        if (c === undefined) continue
-        total += values[s.grid[c * s.cols + (s.right.get(b) ?? 0)]]
-      }
-      break
-    }
-  return total
-}
-/** Pairs set by hand come on top of the drawn kerning. */
-function ownPairs(m, d) {
-  const k = (1 - d.mono / 100) * SCALE,
-    out = new Map()
-  if (k)
-    for (const [pair, v] of Object.entries(d.pairs ?? {})) {
-      const [a, b] = pair.split(' ').map((n) => m.ids.get(n))
-      if (a === undefined || b === undefined) continue
-      if (!out.has(a)) out.set(a, [])
-      out.get(a).push([b, v * k])
-    }
-  return out
-}
-const kernScale = (d) => (d.kerning / 100) * (1 - d.mono / 100) * SCALE
-const kernValues = (m, d) =>
-  kerningRows(
-    m,
-    scalars(m, {
-      wght: d.weight,
-      wdth: d.width,
-      opsz: d.optical,
-      ital: Math.max(0, Math.min(12, d.slant)) / 12,
-    }),
-  )
-/** Kerning of the source for this design, in thousandths of the font size. */
-function drawnKern(m, d, values = kernValues(m, d)) {
-  const k = kernScale(d) / SCALE
-  return (a, b) => (k ? pairKern(m, values, a, b) * k : 0)
-}
-
-function coverage(b, glyphs) {
-  b.u16(1, glyphs.length, ...glyphs)
-}
-function classDef(b, lists) {
-  const all = lists.flatMap((list, c) => (c ? list.map((g) => [g, c]) : [])).sort((x, y) => x[0] - y[0])
-  const runs = []
-  for (const [g, c] of all) {
-    const r = runs[runs.length - 1]
-    if (r && r[1] === g - 1 && r[2] === c) r[1] = g
-    else runs.push([g, g, c])
-  }
-  b.u16(2, runs.length, ...runs.flat())
-}
-function pairList(pairs, values, k) {
-  const list = pairs
-    .map(([g, seconds]) => [g, seconds.map(([s, row]) => [s, Math.round(values[row] * k)])])
-    .sort((x, y) => x[0] - y[0])
-  const b = new Bytes(1024),
-    n = list.length
-  b.u16(1, 0, 4, 0, n)
-  const offsets = b.length
-  for (let i = 0; i < n; i++) b.u16(0)
-  list.forEach(([, seconds], i) => {
-    b.view.setUint16(offsets + i * 2, b.length)
-    b.u16(seconds.length)
-    for (const [s, v] of seconds.sort((x, y) => x[0] - y[0])) {
-      b.u16(s)
-      b.i16(v)
-    }
-  })
-  b.view.setUint16(2, b.length)
-  coverage(
-    b,
-    list.map((l) => l[0]),
-  )
-  return b
-}
-function pairGrid({ left, right, grid }, values, k) {
-  const b = new Bytes(16 + grid.length * 2 + 4096)
-  b.u16(2, 0, 4, 0, 0, 0, left.length, right.length)
-  for (const row of grid) b.i16(Math.round(values[row] * k))
-  b.view.setUint16(2, b.length)
-  coverage(
-    b,
-    left.flat().sort((x, y) => x - y),
-  )
-  b.view.setUint16(8, b.length)
-  classDef(b, left)
-  b.view.setUint16(10, b.length)
-  classDef(b, right)
-  if (b.length > 65535) throw Error('Kerning table is too large.')
-  return b
-}
-/** Attachment points for combining accents, as moved by the design. Each kind of accent has its own table. */
-function markTables(glyphs, kinds) {
-  const tables = []
-  for (let cls = 0; cls < kinds; cls++) {
-    const pick = (mark) =>
-      glyphs.flatMap((g, id) => {
-        const hook = g?.hooks.find((h) => h.cls === cls && h.mark === mark)
-        return hook ? [[id, hook]] : []
-      })
-    const marks = pick(true),
-      bases = pick(false)
-    if (!marks.length || !bases.length) continue
-    const b = new Bytes(4096)
-    b.u16(1, 0, 0, 1, 0, 0)
-    ;[marks, bases].forEach((list, i) => {
-      b.view.setUint16(2 + i * 2, b.length)
-      coverage(
-        b,
-        list.map((x) => x[0]),
-      )
-    })
-    ;[marks, bases].forEach((list, i) => {
-      const from = b.length,
-        size = i ? 2 : 4
-      b.view.setUint16(8 + i * 2, from)
-      b.u16(list.length, ...list.flatMap(() => (i ? [0] : [0, 0])))
-      list.forEach(([, h], j) => {
-        b.view.setUint16(from + size + j * size, b.length - from)
-        b.u16(1)
-        b.i16(Math.round(h.x * SCALE), Math.round(h.y * SCALE))
-      })
-    })
-    tables.push(b)
-  }
-  return tables
-}
-/** Letters with nearly the same needs share one row, which keeps the table small. */
-const SAME = 6
-function sharedRows(rows) {
-  const groups = [{ row: rows[0].map(() => 0), members: [] }]
-  const close = (a, b) => {
-    for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > SAME) return false
-    return true
-  }
-  rows.forEach((row, i) => {
-    const fits = groups.find((g) => close(g.row, row))
-    if (fits) fits.members.push(i)
-    else groups.push({ row, members: [i] })
-  })
-  return groups.slice(1)
-}
-/** Pairs that need more room than the source gives them: colliding accents first, then all letters. */
-function roomTables(glyphs, { near, root, dotted, plain, room }) {
-  const list = glyphs.flatMap((g, id) => (g?.advance > 0 && near(id) ? [id] : [])),
-    roots = list.filter((id) => root(id) === id),
-    accented = list.filter((id) => root(id) !== id),
-    dots = accented.filter(dotted)
-  if (!roots.length) return []
-  const at = new Map(roots.map((id, i) => [id, i])),
-    place = new Map(list.map((id) => [id, at.get(root(id))])),
-    rows = roots.map((a) => roots.map((b) => plain(a, b) * SCALE)),
-    own = [0],
-    value = (v) => own.push(v) - 1,
-    pairs = [],
-    tables = []
-  for (const a of list) {
-    const row = rows[place.get(a)],
-      seconds = []
-    for (const b of root(a) === a ? accented : dotted(a) ? [...roots, ...dots] : roots) {
-      const add = row[place.get(b)],
-        v = room(a, b, add / SCALE) * SCALE
-      if (v > add + 0.5) seconds.push([b, value(v)])
-    }
-    if (seconds.length) pairs.push([a, seconds])
-  }
-  if (pairs.length) tables.push(pairList(pairs, own, 1))
-  const left = sharedRows(rows)
-  if (!left.length) return tables
-  const right = sharedRows(roots.map((_, i) => left.map((g) => g.row[i])))
-  const family = roots.map(() => [])
-  for (const id of list) family[place.get(id)].push(id)
-  const all = (g) => g.members.flatMap((i) => family[i]).sort((x, y) => x - y)
-  const grid = left.flatMap((_, i) => [0, ...right.map((g) => (g.row[i] ? value(g.row[i]) : 0))])
-  tables.push(pairGrid({ left: left.map(all), right: [[], ...right.map(all)], grid }, own, 1))
-  return tables
-}
-function positioning(studio, d, glyphs, only) {
-  const { m } = studio,
-    k = kernScale(d),
-    values = kernValues(m, d),
-    kern = drawnKern(m, d, values),
-    space = spacer(studio, d, kern),
-    lookups = [],
-    extra = ownPairs(m, d)
-  if (only) {
-    const list = [...only].filter((g) => glyphs[g]?.advance > 0).sort((x, y) => x - y)
-    const pairs = []
-    for (const a of list) {
-      const seconds = [],
-        own = extra.get(a) ?? []
-      for (const b of list) {
-        const v = (kern(a, b) + space.room(a, b)) * SCALE + (own.find((p) => p[0] === b)?.[1] ?? 0)
-        if (Math.abs(v) >= 0.5) seconds.push([b, v])
-      }
-      if (seconds.length) pairs.push([a, seconds])
-    }
-    if (!pairs.length) return null
-    // Values are already resolved, so every pair is its own row.
-    const own = []
-    const rows = pairs.map(([a, s]) => [a, s.map(([b, v]) => [b, own.push(v) - 1])])
-    lookups.push([2, [pairList(rows, own, 1)]])
-  } else {
-    if (k)
-      for (const subs of m.kern.lookups)
-        lookups.push([
-          2,
-          subs.map((s) => (s.pairs ? pairList(s.pairs, values, k) : pairGrid(s, values, k))),
-        ])
-    const more = roomTables(glyphs, space)
-    if (more.length) lookups.push([2, more])
-    if (extra.size) {
-      const own = []
-      lookups.push([
-        2,
-        [
-          pairList(
-            [...extra].map(([a, s]) => [a, s.map(([b, v]) => [b, own.push(v) - 1])]),
-            own,
-            1,
-          ),
-        ],
-      ])
-    }
-    const marks = markTables(glyphs, m.marks)
-    if (marks.length) lookups.push([4, marks])
-  }
-  if (!lookups.length) return null
-  const kerns = lookups.flatMap(([t], i) => (t === 2 ? [i] : [])),
-    marks = lookups.flatMap(([t], i) => (t === 4 ? [i] : []))
-  const features = [
-    ['kern', kerns],
-    ['mark', marks],
-  ].filter(([, l]) => l.length)
-  const b = new Bytes(8192)
-  b.u16(1, 0, 0, 0, 0)
-  b.view.setUint16(4, b.length)
-  // Default and Latin scripts share one language system.
-  const scripts = b.length
-  b.u16(2)
-  b.bytes(strToU8('DFLT'))
-  b.u16(14)
-  b.bytes(strToU8('latn'))
-  b.u16(14)
-  b.u16(4, 0)
-  b.u16(0, 0xffff, features.length, ...features.map((_, i) => i))
-  if (b.length - scripts !== 14 + 4 + 6 + features.length * 2)
-    throw Error('Unexpected script table size.')
-  const featureAt = b.length
-  b.view.setUint16(6, featureAt)
-  b.u16(features.length)
-  let next = 2 + features.length * 6
-  for (const [tag, list] of features) {
-    b.bytes(strToU8(tag))
-    b.u16(next)
-    next += 4 + list.length * 2
-  }
-  for (const [, list] of features) b.u16(0, list.length, ...list)
-  const lookupAt = b.length
-  b.view.setUint16(8, lookupAt)
-  b.u16(lookups.length, ...lookups.map(() => 0))
-  // Extension records keep every offset inside 16 bits.
-  const links = []
-  lookups.forEach(([type, subs], i) => {
-    const at = b.length
-    b.view.setUint16(lookupAt + 2 + i * 2, at - lookupAt)
-    b.u16(9, 0, subs.length, ...subs.map((_, j) => 6 + subs.length * 2 + j * 8))
-    for (const s of subs) {
-      links.push([b.length, s])
-      b.u16(1, type)
-      b.u32(0)
-    }
-  })
-  for (const [at, s] of links) {
-    b.pad(4)
-    b.view.setUint32(at + 4, b.length - at)
-    b.bytes(s.done())
-  }
-  return b.done()
-}
-
 const RIBBI = ['Regular', 'Bold', 'Italic', 'Bold Italic']
-function nameTable(d, style) {
+/** `more` adds names that only some fonts have, by their number. */
+export function nameTable(d, style, more = {}) {
   const full = style === 'Regular' ? d.name : d.name + ' ' + style
   const plain = RIBBI.includes(style),
     italic = / ?Italic$/.test(style)
   const weight = style.replace(/ ?Italic$/, '')
-  const recipe = JSON.stringify(d)
+  const recipe = JSON.stringify(d),
+    credits = sourcesOf(d)
   const names = {
-    0: 'Copyright 2022 The Mona Sans Project Authors (https://github.com/github/mona-sans), with Reserved Font Name "Mona". Modified with Sansery.',
+    0: credits.map((s) => s.copyright.replace(/\.$/, '') + '. ').join('') + 'Modified with Sansery.',
     1: plain ? d.name : d.name + ' ' + weight,
     2: plain ? style : italic ? 'Italic' : 'Regular',
     3: 'Sansery 2.0 ' + slug(d) + '-' + style.replace(/ /g, ''),
@@ -554,7 +214,7 @@ function nameTable(d, style) {
     5: 'Version 1.000',
     6: slug(d) + '-' + style.replace(/ /g, ''),
     8: 'Sansery',
-    9: 'Derived from Mona Sans by GitHub and Degarism',
+    9: 'Derived from ' + credits.map((s) => s.name + ' by ' + s.by).join('; '),
     10:
       recipe.length < 4000
         ? 'Modified typeface. Design parameters ' + recipe
@@ -563,6 +223,7 @@ function nameTable(d, style) {
     14: 'https://openfontlicense.org',
     16: d.name,
     17: style,
+    ...more,
   }
   if (plain) {
     delete names[16]
@@ -580,29 +241,25 @@ function nameTable(d, style) {
   return b.done()
 }
 
+/** The width of a glyph in units of the font. Spaces have a control of their own. */
+export function widthOf(name, glyph, d) {
+  const extra = name === 'space' || name === 'uni00A0' ? d.wordSpace * (1 - d.mono / 100) : 0
+  return Math.max(0, Math.round((glyph.advance + extra) * SCALE))
+}
+
 /**
- * Build a font. `only` limits the outlines to a set of glyph ids while keeping
- * all ids stable, which is what the live preview uses.
+ * The tables that every font has. `shapes` holds the glyphs in units of the font: their width, and either
+ * points or the parts they are put together from. Glyphs can be missing in a `sketch`, the small font
+ * for the preview. `reach` is the lowest and highest ink if other weights go further than this one.
  */
-export function writeFont(studio, d, { only = null, style = 'Regular' } = {}) {
+export function tablesOf(studio, d, shapes, { style = 'Regular', sketch = false, reach = [0, 0] } = {}) {
   const { m } = studio,
-    total = m.glyphs.length
-  const map = charmap(m, d.features)
-  let wanted = null
-  if (only) {
-    wanted = new Set([0])
-    const add = (id) => {
-      if (wanted.has(id)) return
-      wanted.add(id)
-      for (const p of studio.draw(m.glyphs[id], d).parts ?? []) add(m.ids.get(p.name))
-    }
-    for (const id of only) add(id)
-  }
-  const glyphs = new Array(total),
-    drawn = new Array(total)
-  const glyf = new Bytes(wanted ? 16384 : 262144),
+    total = m.glyphs.length,
+    map = charmap(m, d.features)
+  const glyf = new Bytes(sketch ? 16384 : 262144),
     loca = new Uint32Array(total + 1),
-    metrics = new Bytes(total * 4)
+    metrics = new Bytes(total * 4),
+    done = new Array(total)
   const all = [32767, 32767, -32768, -32768]
   let maxPoints = 0,
     maxContours = 0,
@@ -616,65 +273,48 @@ export function writeFont(studio, d, { only = null, style = 'Regular' } = {}) {
     minLeft = 32767,
     minRight = 32767,
     maxExtent = -32768
-  // Points of a glyph after resolving its parts, in font units.
+  // Points of a glyph after its parts are put in place.
   const resolve = (id) => {
-    if (drawn[id]) return drawn[id]
-    const g = (glyphs[id] = studio.draw(m.glyphs[id], d))
-    if (!g.parts) {
-      const contours = g.contours.map(toPoints).filter(Boolean)
-      return (drawn[id] = { contours, depth: 0, box: box(contours) })
-    }
+    if (done[id]) return done[id]
+    const shape = shapes[id]
+    if (!shape.parts)
+      return (done[id] = { contours: shape.contours, depth: 0, box: box(shape.contours) })
     const contours = []
     let level = 0
-    for (const {
-      name,
-      matrix: [a, b, c, e],
-      x,
-      y,
-    } of g.parts) {
-      const part = resolve(m.ids.get(name))
-      level = Math.max(level, part.depth + 1)
-      const ox = Math.round(x * SCALE),
-        oy = Math.round(y * SCALE)
-      for (const k of part.contours)
+    for (const part of shape.parts) {
+      const [a, b, c, e] = part.matrix,
+        inner = resolve(part.id)
+      level = Math.max(level, inner.depth + 1)
+      for (const k of inner.contours)
         contours.push(
-          k.map(([px, py, on]) => [
-            Math.round(a * px + c * py) + ox,
-            Math.round(b * px + e * py) + oy,
+          k.map(([on, x, y]) => [
             on,
+            Math.round(a * x + c * y) + part.x,
+            Math.round(b * x + e * y) + part.y,
           ]),
         )
     }
-    return (drawn[id] = { contours, depth: level, box: box(contours) })
+    return (done[id] = { contours, depth: level, box: box(contours) })
   }
+  const points = (r) => r.contours.reduce((n, c) => n + c.length, 0)
   for (let id = 0; id < total; id++) {
     loca[id] = glyf.length
-    if (wanted && !wanted.has(id)) {
+    if (!shapes[id]) {
       metrics.u16(0, 0)
       continue
     }
     const r = resolve(id),
-      g = glyphs[id],
-      name = m.glyphs[id]
-    let advance = g.advance
-    if (name === 'space' || name === 'uni00A0') advance += d.wordSpace * (1 - d.mono / 100)
-    advance = Math.max(0, Math.round(advance * SCALE))
+      { parts, advance } = shapes[id]
     if (r.contours.length) {
-      if (g.parts) {
-        composite(glyf, g.parts, m.ids, r.box)
-        maxParts = Math.max(maxParts, g.parts.length)
+      if (parts) {
+        composite(glyf, parts, r.box)
+        maxParts = Math.max(maxParts, parts.length)
         depth = Math.max(depth, r.depth)
-        maxAll = Math.max(
-          maxAll,
-          r.contours.reduce((n, c) => n + c.length, 0),
-        )
+        maxAll = Math.max(maxAll, points(r))
         maxAllContours = Math.max(maxAllContours, r.contours.length)
       } else {
-        simple(glyf, r.contours)
-        maxPoints = Math.max(
-          maxPoints,
-          r.contours.reduce((n, c) => n + c.length, 0),
-        )
+        simple(glyf, r.contours, r.box)
+        maxPoints = Math.max(maxPoints, points(r))
         maxContours = Math.max(maxContours, r.contours.length)
       }
       glyf.pad(4)
@@ -707,7 +347,6 @@ export function writeFont(studio, d, { only = null, style = 'Regular' } = {}) {
     cmap: cmapTable(map),
     glyf: glyf.length ? glyf.done() : new Uint8Array(4),
     hmtx: metrics.done(),
-    GDEF: m.blob('GDEF'),
   }
 
   const head = new Bytes(54)
@@ -759,18 +398,18 @@ export function writeFont(studio, d, { only = null, style = 'Regular' } = {}) {
     Math.min(65535, Math.max(...codes)),
   )
   os2.i16(ASCENT, -DESCENT, 0)
-  os2.u16(Math.max(ASCENT, all[3]), Math.max(DESCENT, -all[1]))
+  os2.u16(Math.max(ASCENT, all[3], reach[1]), Math.max(DESCENT, -all[1], -reach[0]))
   os2.u32(...m.os2.pages)
   os2.i16(Math.round(x.xh * SCALE), Math.round(x.cap * SCALE))
   os2.u16(0, 32, 3)
   tables['OS/2'] = os2.done()
 
-  const post = new Bytes(only ? 32 : 12000)
-  post.u32(only ? 0x30000 : 0x20000)
+  const post = new Bytes(sketch ? 32 : 12000)
+  post.u32(sketch ? 0x30000 : 0x20000)
   post.u32((-65536 * d.slant) >>> 0)
   post.i16(-150 * SCALE, Math.round(x.hair * SCALE))
   post.u32(mono ? 1 : 0, 0, 0, 0, 0)
-  if (!only) {
+  if (!sketch) {
     post.u16(total)
     for (let i = 0; i < total; i++) post.u16(i ? 257 + i : 0)
     for (let i = 1; i < total; i++) {
@@ -779,35 +418,50 @@ export function writeFont(studio, d, { only = null, style = 'Regular' } = {}) {
     }
   }
   tables.post = post.done()
-
-  const gpos = positioning(studio, d, glyphs, wanted)
-  if (gpos) tables.GPOS = gpos
-  if (only) {
-    delete tables.GDEF
-    tables.name = nameTable({ name: 'Preview' }, 'Regular')
+  const rules = joins(m, d).filter(({ to }) => shapes[to])
+  if (sketch) {
+    if (rules.length) tables.GSUB = layoutTable([['liga', 4, [joinsTable(rules)]]], 7)
   } else {
-    tables.name = nameTable(d, style)
-    tables.GSUB = m.blob('GSUB')
+    tables.GDEF = m.blob('GDEF')
+    tables.GSUB = rulesTable(m, rules)
     tables.gasp = new Uint8Array([0, 1, 0, 1, 255, 255, 0, 15])
   }
-  return pack(tables)
+  return tables
 }
-function box(contours) {
-  const b = [32767, 32767, -32768, -32768]
-  for (const c of contours)
-    for (const [x, y] of c) {
-      if (x < b[0]) b[0] = x
-      if (y < b[1]) b[1] = y
-      if (x > b[2]) b[2] = x
-      if (y > b[3]) b[3] = y
+
+/**
+ * Build a font. `only` limits the outlines to a set of glyph ids while keeping
+ * all ids stable, which is what the live preview uses.
+ */
+export function writeFont(studio, d, { only = null, style = 'Regular' } = {}) {
+  const { m } = studio
+  let wanted = null
+  if (only) {
+    wanted = new Set([0])
+    const add = (id) => {
+      if (wanted.has(id)) return
+      wanted.add(id)
+      for (const p of studio.draw(m.glyphs[id], d).parts ?? []) add(m.ids.get(p.name))
     }
-  return contours.length ? b : [0, 0, 0, 0]
-}
-/** Kerning between two glyph ids, in thousandths of the font size. */
-export function kerning(studio, d) {
-  const { m } = studio,
-    kern = drawnKern(m, d),
-    { room } = spacer(studio, d, kern)
-  return (a, b) =>
-    kern(a, b) + room(a, b) + (d.pairs?.[m.glyphs[a] + ' ' + m.glyphs[b]] ?? 0) * (1 - d.mono / 100)
+    for (const id of only) add(id)
+  }
+  const glyphs = m.glyphs.map((name, id) => (wanted && !wanted.has(id) ? null : studio.draw(name, d))),
+    shapes = glyphs.map(
+      (g, id) =>
+        g && {
+          advance: widthOf(m.glyphs[id], g, d),
+          contours: g.parts ? null : g.contours.map((c) => toPoints(c)).filter(Boolean),
+          parts: g.parts?.map(({ name, matrix, x, y }) => ({
+            id: m.ids.get(name),
+            matrix,
+            x: Math.round(x * SCALE),
+            y: Math.round(y * SCALE),
+          })),
+        },
+    ),
+    tables = tablesOf(studio, d, shapes, { style, sketch: !!only }),
+    gpos = positions([{ studio, d, glyphs }], { only: wanted })
+  if (gpos) tables.GPOS = gpos
+  tables.name = only ? nameTable({ name: 'Preview' }, 'Regular') : nameTable(d, style)
+  return pack(tables)
 }

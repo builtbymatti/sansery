@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { engine } from '../engine/node.js'
 import { check, findings, uses } from '../engine/check.js'
 import { members } from '../engine/files.js'
-import { charmap } from '../engine/font.js'
+import { charmap } from '../engine/characters.js'
 import { linePath, pathData } from '../engine/text.js'
 import { relatives } from '../engine/random.js'
 import { settingsFor, stem } from '../engine/outline.js'
@@ -23,8 +23,14 @@ import {
   familyOnly,
   groups,
   initial,
+  mixtureFor,
+  mixtures,
   needs,
+  opening,
   parseDesign,
+  remix,
+  reshare,
+  skeletons,
   weights,
   withLocks,
 } from '../engine/design.js'
@@ -36,6 +42,7 @@ const server = new McpServer(
     instructions: `Sansery draws sans serif typefaces together with a person. Before the first design call read_guide and describe_studio, once each. Then design_typeface, check_typeface, proof_typeface. Look at every proof yourself and correct what is off before you show it. Send the link of the design with it, as a clickable link: the person can change the typeface by hand there. When they are happy, export_typeface writes the font files on this computer.
 
 - Decide what the brief leaves open and draw. One clear idea per typeface, everything else plain.
+- The skeleton decides most of the character. It is a mixture of 13 open typefaces, best of two at a time. Choose it for the brief, and another one for the next typeface.
 - "Copy for agent" in the editor gives the person a message with a new link. Once they paste it, that link is the current design. Pass it to the tools as it is, never go back to an older one, and leave locked values alone.
 - If the font is for the project you work in, copy the files there. read_guide with the topic project says how.
 - To show the typeface around, export_typeface with the format picture makes a poster of it.`,
@@ -55,8 +62,9 @@ const changeable = z.strictObject({
   ...numbers,
   features: z
     .array(z.enum(Object.keys(alternates)))
-    .max(11)
-    .optional(),
+    .max(Object.keys(alternates).length)
+    .optional()
+    .describe('Alternates that are on, and `liga` for ligatures. The list replaces the old one.'),
   locks: z
     .array(z.enum(Object.keys(controls)))
     .optional()
@@ -70,7 +78,9 @@ const changeable = z.strictObject({
   points: z
     .record(z.string(), z.record(z.string(), z.tuple([z.number(), z.number()])))
     .optional()
-    .describe('Moved points by glyph name and point number, [dx, dy] in 1/1000 em. See inspect_letter.'),
+    .describe(
+      'Moved points by glyph name and point number, [dx, dy] in 1/1000 em. inspect_letter has both. They belong to the skeleton they were drawn on.',
+    ),
   pairs: z
     .record(z.string(), z.int().min(-400).max(400))
     .optional()
@@ -118,6 +128,14 @@ const warn = (list) =>
     : {}
 const byLabel = (label) => designs.find((p) => p.label === label).values
 const presetName = z.enum(designs.map((p) => p.label))
+/** No typeface has a share, all is neutral. */
+const none = Object.fromEntries(skeletons.map((k) => [k, 0]))
+/** A mixture in words, the largest share first. */
+const inWords = (mixture) =>
+  Object.entries(mixture)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, share]) => k + ' ' + share)
+    .join(', ')
 
 tool(
   'read_guide',
@@ -152,6 +170,8 @@ tool(
     const { m } = await engine()
     return [
       text({
+        // What a new design starts with. Its skeleton comes from the name if nobody chooses one.
+        start: brief({ ...opening, ...none, name: 'Any' }),
         initial,
         groups,
         controls,
@@ -159,6 +179,7 @@ tool(
         familyOnly,
         needs,
         alternates,
+        mixtures: mixtures.map(inWords),
         // A preset sets everything, so only what differs from `initial` is worth reading.
         presets: Object.fromEntries(
           designs.map(({ label, values }) => {
@@ -171,14 +192,30 @@ tool(
           .map((cp) => String.fromCodePoint(+cp))
           .join(''),
         notes:
-          'ss03 and ss04 exclude each other. ss08 turns on tnum. `needs` lists controls that do nothing until another one is set. Family names cannot contain Mona. Exported fonts stay under the SIL Open Font License. A link lists every value that differs from `initial`.',
+          'The controls of the group skeleton are shares in percent. What is missing to 100 is a neutral grotesque. `mixtures` go well together. 60 to 75 for one typeface and the rest for a second one makes something new, 100 is that typeface itself. A new design starts with `start`. ss03 and ss04 exclude each other. ss08 turns on tnum. `needs` lists controls that do nothing until another one is set. Family names cannot contain Mona or Josefin Sans. Exported fonts stay under the SIL Open Font License. A link lists every value that differs from `initial`, so a link without shares is all neutral.',
       }),
     ]
   },
 )
+/**
+ * Points belong to one drawing of a letter, and typefaces draw it differently. An agent knows a letter
+ * by its name only, so moves that come without a drawing go to the one this design uses.
+ */
+async function settled(design, moves = {}) {
+  const studio = await engine(),
+    points = { ...design.points }
+  for (const name of Object.keys(moves)) {
+    if (!studio.m.ids.has(name) || !design.points[name]) continue
+    const { places } = studio.draw(name, { ...design, points: {} })
+    if (!places || places === name) continue
+    delete points[name]
+    points[places] = { ...points[places], ...design.points[name] }
+  }
+  return points
+}
 tool(
   'design_typeface',
-  'Create or edit a design. Start from a link in the recipes of read_guide or an earlier design as base, a preset, or a blend of two presets. Then apply changes. Lists and letter edits in changes replace the old ones. Locked attributes of the base stay as they are. Returns the design and its link.',
+  'Create or edit a design. Start from a link in the recipes of read_guide or an earlier design as base, a preset, a blend of two presets, or nothing. Then apply changes. Shares of the skeleton in changes are kept, and the other typefaces in the mixture divide what is left. Lists and letter edits in changes replace the old ones. Locked attributes of the base stay as they are. Returns the design and its link.',
   {
     base: given.optional(),
     preset: presetName.optional(),
@@ -190,21 +227,30 @@ tool(
   async ({ base, preset, mix, changes = {} }) => {
     if (preset && mix) throw Error('Choose a preset or a mix.')
     const missing = []
-    const seed = base ? readDesign(base, missing) : parseDesign(initial)
+    const seed = base ? readDesign(base, missing) : parseDesign({ ...opening, ...none })
     const look = preset
       ? byLabel(preset)
       : mix
         ? blend(byLabel(mix.from), byLabel(mix.to), mix.amount)
-        : {}
-    const { locks, ...rest } = changes
+        : undefined
+    const { locks, ...rest } = changes,
+      chosen = skeletons.some((k) => k in rest),
+      // Typefaces that nobody chose a skeleton for would all look alike.
+      picked = !base && !look && !chosen && mixtureFor(rest.name ?? seed.name)
+    const mixture = look || picked ? { ...seed, ...remix(seed, look ?? picked) } : seed
     const design = parseDesign({
       ...withLocks(seed, { ...look, ...rest }),
+      ...reshare(mixture, chosen ? rest : {}),
       locks: locks ?? seed.locks,
     })
+    design.points = await settled(design, rest.points)
     return [
       text({
         link: await link(design),
         design,
+        ...(picked && {
+          skeleton: `Nobody chose a skeleton, so the name did: ${inWords(picked)}. If the brief asks for something else, set two shares in changes.`,
+        }),
         ...(missing.length && {
           missing,
           note: 'This version of Sansery could not read these parts of the base. Tell the person.',
@@ -313,7 +359,7 @@ function comparison(studio, d, { findings, size }, repaired) {
 }
 tool(
   'explore_typeface',
-  'Make relatives of a design and show them side by side in one numbered PNG. Each one goes in a direction of its own and passes the check for mistakes. Serifs and stencil cuts only appear if the design has them, so set them first if you want them. Pick one and continue from it. The same seed gives the same set. Locked attributes stay.',
+  'Make relatives of a design and show them side by side in one numbered PNG. Each one goes in a direction of its own, often with another skeleton, and passes the check for mistakes. Serifs and stencil cuts only appear if the design has them, so set them first if you want them. Pick one and continue from it. The same seed gives the same set. Locked attributes stay.',
   {
     design: given,
     amount: z
@@ -408,7 +454,7 @@ tool(
         contourEnds: ends,
         strokeEnds: g.caps.map((c) => ({ x: round(c.x), y: round(c.y), type: c.type })),
         joins: g.joins.map((j) => ({ x: round(j.x), y: round(j.y) })),
-        edits: { offsets: d.glyphs[stem(name)] ?? {}, points: d.points[name] ?? {} },
+        edits: { offsets: d.glyphs[stem(name)] ?? {}, points: d.points[g.places] ?? {} },
         effective: Object.fromEntries(
           Object.keys(controls)
             .filter((c) => !familyOnly.includes(c))
@@ -425,7 +471,7 @@ function digits(studio) {
 }
 tool(
   'export_typeface',
-  'Build the font files on this computer, in a new folder inside ~/Sansery or the folder in SANSERY_OUT. Returns the folder and its files. kit is one cut with TTF, WOFF2, CSS and specimen. family makes several weights from the same design, with italics if wanted. svg draws `text` as vector outlines. picture is a poster of the typeface to post or send, with `text` large. Look at it before you hand it over.',
+  'Build the font files on this computer, in a new folder inside ~/Sansery or the folder in SANSERY_OUT. Returns the folder and its files. kit is this one cut and the variable font with all weights, as TTF and WOFF2 with CSS and a test page. variable is only the variable font, with italics if wanted. family makes several weights as files of their own, with italics if wanted. svg draws `text` as vector outlines. picture is a poster of the typeface to post or send, with `text` large. Look at it before you hand it over.',
   {
     design: given,
     format: z
@@ -438,7 +484,7 @@ tool(
       .array(z.preprocess(String, z.enum(Object.keys(weights))))
       .optional()
       .describe('Weights for a family, such as ["400","700"]'),
-    italics: z.boolean().optional(),
+    italics: z.boolean().optional().describe('For a family or a variable font.'),
     text: z.string().max(200).optional(),
     picture: z
       .strictObject({
@@ -470,7 +516,13 @@ tool(
     }
     // A family can be fine in one weight and closed up in the next.
     const family = format ? format === 'family' : styles?.length || italics
-    const cuts = family ? members(d, options) : format === 'json' ? [] : [{ design: d, style: '' }]
+    const cuts = family
+      ? members(d, options)
+      : format === 'variable'
+        ? members(d, { styles: [200, 400, 700, 900] })
+        : format === 'json'
+          ? []
+          : [{ design: d, style: '' }]
     const studio = await engine()
     const list = cuts.flatMap(({ design, style }) =>
       problems(studio, design).map((problem) => (style ? `${style}: ${problem}` : problem)),

@@ -138,3 +138,27 @@ ui('the search understands plain words', async (t) => {
   await page.fill('#query', 'zzz')
   assert.match(await t.text('#results'), /Nothing by that name/)
 })
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+  [844, 390],
+])
+  ui(
+    `a tab brings the first card of its group to the edge, ${width} × ${height}`,
+    async (t) => {
+      const { page } = t
+      for (const group of ['shape', 'heights', 'curves', 'joins', 'skeleton']) {
+        await page.click(`[data-group="${group}"]`)
+        await t.frames(4)
+        const off = await page.evaluate((group) => {
+          const rail = document.querySelector('#axes'),
+            edge = rail.getBoundingClientRect().left + parseFloat(getComputedStyle(rail).paddingLeft),
+            first = { shape: 'weight', heights: 'xHeight', curves: 'squareness', joins: 'traps' }[group]
+          const card = document.querySelector(first ? `.axis[data-key="${first}"]` : '#atlas')
+          return card.getBoundingClientRect().left - edge
+        }, group)
+        assert(Math.abs(off) < 2, group + ' is off by ' + off)
+      }
+    },
+    { viewport: { width, height }, hasTouch: width < 1000, isMobile: width < 1000 },
+  )

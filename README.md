@@ -60,13 +60,15 @@ Paste any of them into the chat. Your agent continues from there and builds the 
   <img src="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/editor-light.webp" alt="The Sansery editor with a large word on the canvas and cards for weight, width, slant and more">
 </picture>
 
-Each card shows the exact part of a letter it changes. There are 33 of them, for strokes, heights, curves, endings, corners, serifs and spacing. Most work on a single letter too, and you can move its points. Press `/` to find anything by an everyday word such as "pointy" or "typewriter", and `?` for all keys.
+Start on the map. It holds 13 open typefaces, from Art Deco to road signs, and your letters are a mixture of the ones around the pointer.
 
-Start from Signal or one of 14 presets, or mix four of them:
+The other cards show the exact part of a letter they change. There are 33 of them, for strokes, heights, curves, endings, corners, serifs and spacing. Most work on a single letter too, and you can move its points. Press `/` to find anything by an everyday word such as "pointy" or "typewriter", and `?` for all keys.
+
+There are 14 presets to start from, and you can mix four of them:
 
 <img src="https://raw.githubusercontent.com/builtbymatti/sansery/main/docs/presets.svg" alt="The names of all presets, each set in its own typeface">
 
-Export gives you TTF, WOFF2 and CSS with a test page, a family with italics, or a word as SVG.
+Export gives you TTF, WOFF2 and CSS with a test page, a variable font with every weight from 200 to 900, a family with italics, or a word as SVG.
 
 **Save as picture** turns the typeface into a poster to share, also as a before and after.
 
@@ -75,8 +77,9 @@ Export gives you TTF, WOFF2 and CSS with a test page, a family with italics, or 
 A link is enough to build the font files:
 
 ```sh
-npx sansery-mcp build "https://www.sansery.com/editor/#name=Canal+Sans&weight=700&traps=80"
-npx sansery-mcp build "<link>" --weights 400,700 --italics --out ./fonts
+npx sansery-mcp build "https://www.sansery.com/editor/#name=Canal+Sans&grotesque=65&quirky=35&weight=700"
+npx sansery-mcp build "<link>" --format variable --italics
+npx sansery-mcp build "<link>" --weights 400,700 --out ./fonts
 npx sansery-mcp build "<link>" --format picture --text "Canal"
 ```
 
@@ -105,9 +108,10 @@ claude mcp add --scope user sansery --env SANSERY_EDITOR=local -- npx -y sansery
 
 ## Good to know
 
-- Every design grows out of one sans serif. You cannot load other fonts.
-- You get one file per style, not a variable font. The files have no hinting, so check small sizes on Windows.
-- There are 797 glyphs for 568 characters, mostly Latin.
+- Letters are mixed from 13 open typefaces. You cannot load other fonts.
+- There are 796 glyphs for 567 characters, mostly Latin. Letters and figures come from the mixture. Accents, punctuation and most symbols have one drawing for all designs, which follows the weight and height of the letters.
+- With ligatures on, f and i join, and typed arrows such as `->` become real ones.
+- The files have no hinting, so check small sizes on Windows.
 - Links lead to the editor on www.sansery.com. The part after `#` holds the whole design, and browsers do not send that part to the server.
 - To work without a network, use `npx sansery-mcp` and set `SANSERY_EDITOR` to `local`. Such links open only on your computer, while an agent or that command is running.
 - Your presets and recent typefaces stay in the browser, separately for each address of the editor.
@@ -115,6 +119,8 @@ claude mcp add --scope user sansery --env SANSERY_EDITOR=local -- npx -y sansery
 
 ## License
 
-The code is [MIT](LICENSE). The outlines start from [Mona Sans](https://github.com/github/mona-sans) by GitHub and Degarism, so every font you export is under the [SIL Open Font License](engine/OFL.txt). You can use, sell with a product, change and share it, but not name it Mona. Keep the license file next to the font.
+The code is [MIT](LICENSE). The letters come from 13 typefaces under the [SIL Open Font License](engine/OFL.txt), so every font you export is under it too. You can use it, sell it with a product, change it and share it, but not name it Mona or Josefin Sans. Keep the license file next to the font.
+
+Thanks to the people who drew these typefaces and gave them away: [Mona Sans](https://github.com/github/mona-sans) by GitHub and Degarism, [Jost](https://github.com/indestructible-type/Jost) by Owen Earl, [Josefin Sans](https://github.com/ThomasJockin/JosefinSansFont-master) by Santiago Orozco, [Ysabeau Office](https://github.com/CatharsisFonts/Ysabeau) by Christian Thalmann, [Commissioner](https://github.com/kosbarts/Commissioner) by Kostas Bartsokas, [Afacad Flux](https://github.com/Dicotype/Afacad) by Kristian Moeller, [Public Sans](https://github.com/uswds/public-sans) by the U.S. Web Design System, after Libre Franklin by Pablo Impallari and Rodrigo Fuenzalida, [Epilogue](https://github.com/Etcetera-Type-Co/Epilogue) by Tyler Finck, [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) by Mathieu Triay, [Overpass](https://github.com/RedHatOfficial/Overpass) by Delve Withrington, Dave Bailey and Thomas Jockin, [Saira](https://github.com/Omnibus-Type/Saira) by Hector Gatti and Omnibus-Type, [Big Shoulders](https://github.com/xotypeco/big_shoulders) by Patric King and [TikTok Sans](https://github.com/tiktok/TikTokSans) by TikTok.
 
 The interface is set in Host Grotesk and Geist Mono. All notices are in [NOTICES.txt](public/NOTICES.txt). To work on Sansery, read [CONTRIBUTING.md](CONTRIBUTING.md).

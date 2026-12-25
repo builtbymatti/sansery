@@ -3,7 +3,7 @@ import { $, all, escape, on } from './dom'
 import { doc, onPaint, repaint, save } from './model'
 import { glyphName, studio } from './live'
 import { live } from './specimen'
-import { stem } from '../engine/outline.js'
+import { reshaped, stem } from '../engine/outline.js'
 import type { Design } from './types'
 
 let list: string[] = [],
@@ -11,7 +11,7 @@ let list: string[] = [],
   shown: Design | null = null
 const edited = (d: Design, ch: string) => {
   const name = glyphName(d, ch)
-  return Boolean(name && (d.points[name] || d.glyphs[stem(name)]))
+  return Boolean(name && (reshaped(d.points, name).length || d.glyphs[stem(name)]))
 }
 function choose() {
   const kind = $<HTMLSelectElement>('#category').selectedIndex

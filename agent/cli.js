@@ -10,9 +10,9 @@ npx sansery-mcp                  opens the editor on this computer
 npx sansery-mcp build "<link>"   builds the font files from an editor link or a saved design file
 
 Options for build
-  --format    kit (default), family, ttf, woff2, svg, picture, html or json
+  --format    kit (default), family, variable, ttf, woff2, svg, picture, html or json
   --weights   for a family, such as 400,700
-  --italics   adds italics to a family
+  --italics   adds italics to a family or a variable font
   --text      the words for svg and picture
   --layout    for a picture: word (default), letter or compare
   --before    for a picture: the link of an earlier design, to show both

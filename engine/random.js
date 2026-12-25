@@ -3,7 +3,17 @@
  * belong together, the way a type designer tries out a direction. Nothing leaves here unchecked.
  */
 import { sound } from './check.js'
-import { controls, designs, initial, look, withLocks } from './design.js'
+import {
+  controls,
+  designs,
+  initial,
+  look,
+  mixtures,
+  remix,
+  shares,
+  skeletons,
+  withLocks,
+} from './design.js'
 
 const limit = (k, v) => Math.round(Math.min(controls[k].max, Math.max(controls[k].min, v))) || 0
 /** A list in random order. */
@@ -20,6 +30,20 @@ const soft = { roundness: 0, corner: 0, cornerShape: controls.cornerShape.base, 
  * returns changes that make sense together. Undefined means that it does not fit this design.
  */
 const moves = {
+  /** Another typeface to bend the one that leads, or a new leader. Two are enough for a character. */
+  skeleton(d, far, random) {
+    const [lead] = skeletons.filter((k) => d[k]).sort((a, b) => d[b] - d[a]),
+      any = (list) => list[Math.floor(random() * list.length)]
+    if (lead && far < 0.5) {
+      const near = mixtures.filter((m) => m[lead] && !Object.keys(m).every((k) => d[k]))
+      if (near.length) {
+        const [other, much] = Object.entries(any(near)).find(([k]) => k !== lead),
+          part = Math.round(Math.min(45, much * (0.7 + far)))
+        return remix(d, { [lead]: 100 - part, [other]: part })
+      }
+    }
+    return remix(d, any(mixtures.filter((m) => !lead || (m[lead] ?? 0) < 50)))
+  },
   weight(d, far, random) {
     const up = random() < (850 - d.weight) / 600,
       by = (70 + 330 * far) * (0.7 + random() * 0.6) * (up ? 1 : -1)
@@ -139,7 +163,7 @@ function make(d, list, far, random) {
   return next
 }
 /** Moves that change the whole picture. The others are details and need one of them to stand out. */
-const strong = ['weight', 'width', 'square', 'soft', 'contrast', 'lean']
+const strong = ['skeleton', 'weight', 'width', 'square', 'soft', 'contrast', 'lean']
 /**
  * A relative of a design. Amount runs from 0 (nearly the same) to 1 (far away). Locked controls stay,
  * and `random` can be seeded. `lead` names the move that makes it different.
@@ -182,75 +206,147 @@ export function apart(a, b) {
     wide = Math.min(1, (a.width + b.width) / 200)
   let sum = 0
   for (const k in controls) {
+    if (skeletons.includes(k)) continue
     const scale = small.includes(k) ? thick : k === 'squareness' ? wide ** 2 : 1
     sum += Math.min((Math.abs(a[k] - b[k]) / (notice[k] ?? 200)) * scale, 6) ** 2
   }
+  // Ligatures are a matter of setting, not of shape.
   const swapped = [...a.features, ...b.features].filter(
-    (f) => a.features.includes(f) !== b.features.includes(f),
+    (f) => f !== 'liga' && a.features.includes(f) !== b.features.includes(f),
   )
-  return Math.sqrt(sum + swapped.length * 0.4)
+  const [one, two] = [a, b].map(shares),
+    moved = one.reduce((all, share, i) => all + Math.abs(share - two[i]), 0) / 2
+  return Math.sqrt(sum + (moved / 0.22) ** 2 + swapped.length * 0.4)
 }
 
-/** Good starting points for a shuffle, chosen by eye. Presets with feet or gaps come in on request. */
+/**
+ * Good starting points for a shuffle, chosen by eye, and the typefaces that may lead there. Presets
+ * bring their own mixture, and those with feet or gaps come in on request.
+ */
 const plain = { ...initial, traps: 0, spacing: 0 }
 const roots = [
   ...['Grotesk', 'Compact', 'Extended', 'Oblique', 'Text', 'Display', 'Pill', 'Chisel', 'Hull'].map(
-    (label) => designs.find((d) => d.label === label).values,
+    (label) => [designs.find((d) => d.label === label).values],
   ),
-  { weight: 720, width: 125, optical: 85, xHeight: 10, features: ['ss05'] },
-  { weight: 220, width: 125, optical: 100, xHeight: 8, spacing: 6 },
-  { weight: 290, width: 102, optical: 100, spacing: -2, features: ['ss05'] },
-  { weight: 330, width: 75, optical: 100, xHeight: 14, spacing: 6 },
-  { weight: 800, width: 75, optical: 100, xHeight: 26, spacing: 4, features: ['ss05'] },
-  { weight: 740, width: 104, slant: 12, optical: 90, spacing: 4, features: ['ss05'] },
-  { weight: 880, width: 118, slant: 16, optical: 100, squareness: 40, features: ['ss05'] },
-  { weight: 320, width: 92, slant: 14, optical: 90, spacing: 2, features: ['ss03', 'ss05'] },
-  { weight: 560, width: 108, squareness: 64, xHeight: 16, spacing: -4, features: ['ss01', 'ss07'] },
-  { weight: 900, width: 90, squareness: 90, optical: 80, xHeight: 30, features: ['ss01', 'ss07'] },
-  {
-    weight: 330,
-    width: 112,
-    squareness: 100,
-    corner: 20,
-    optical: 80,
-    spacing: 4,
-    features: ['ss01', 'ss07'],
-  },
-  { weight: 720, width: 86, squareness: 80, corner: 60, cornerShape: 0, spacing: 4, features: ['ss01'] },
-  {
-    weight: 880,
-    width: 104,
-    optical: 40,
-    roundness: 100,
-    corner: 80,
-    inner: 46,
-    xHeight: 26,
-    aperture: -10,
-    spacing: -4,
-    features: ['ss03'],
-  },
-  { weight: 700, width: 78, roundness: 100, corner: 60, inner: 30, xHeight: 20, spacing: 6 },
-  {
-    weight: 380,
-    width: 106,
-    roundness: 100,
-    corner: 40,
-    inner: 40,
-    aperture: 30,
-    optical: 30,
-    spacing: 2,
-    features: ['ss03'],
-  },
-  { weight: 340, contrast: 80, flare: 34, optical: 100, terminal: 60, features: ['ss05', 'ss06'] },
-  { weight: 900, contrast: 80, optical: 100, features: ['ss05'] },
-  { weight: 880, width: 96, flare: 50, contrast: 40, optical: 100, xHeight: 20, spacing: 4 },
-  { weight: 720, width: 84, contrast: -70, xHeight: 20, spacing: 4 },
-  { weight: 640, stemCut: 30, terminal: 60, optical: 80, features: ['ss05'] },
-  { weight: 700, width: 108, aperture: -60, optical: 90, xHeight: 16, features: ['ss05', 'ss07'] },
-  { weight: 420, width: 104, xHeight: -60, ascender: 40, optical: 80, features: ['ss05', 'ss06'] },
-].map((values) => ({ ...plain, ...values }))
+  [
+    { weight: 720, width: 125, optical: 85, xHeight: 10, features: ['ss05'] },
+    'wide grotesque geometric gothic quirky',
+  ],
+  [{ weight: 220, width: 125, optical: 100, xHeight: 8, spacing: 6 }, 'geometric wide deco classic'],
+  [
+    { weight: 290, width: 102, optical: 100, spacing: -2, features: ['ss05'] },
+    'deco classic soft humanist geometric',
+  ],
+  [
+    { weight: 330, width: 75, optical: 100, xHeight: 14, spacing: 6 },
+    'poster gothic highway square deco',
+  ],
+  [
+    { weight: 800, width: 75, optical: 100, xHeight: 26, spacing: 4, features: ['ss05'] },
+    'poster gothic grotesque quirky',
+  ],
+  [
+    { weight: 740, width: 104, slant: 12, optical: 90, spacing: 4, features: ['ss05'] },
+    'highway gothic grotesque geometric humanist',
+  ],
+  [
+    { weight: 880, width: 118, slant: 16, optical: 100, squareness: 40, features: ['ss05'] },
+    'square wide grotesque',
+  ],
+  [
+    { weight: 320, width: 92, slant: 14, optical: 90, spacing: 2, features: ['ss03', 'ss05'] },
+    'humanist soft classic deco',
+  ],
+  [
+    { weight: 560, width: 108, squareness: 64, xHeight: 16, spacing: -4, features: ['ss01'] },
+    'square highway wide gothic',
+  ],
+  [
+    { weight: 900, width: 90, squareness: 90, optical: 80, xHeight: 30, features: ['ss01'] },
+    'poster square grotesque',
+  ],
+  [
+    {
+      weight: 330,
+      width: 112,
+      squareness: 100,
+      corner: 20,
+      optical: 80,
+      spacing: 4,
+      features: ['ss01'],
+    },
+    'square wide deco',
+  ],
+  [
+    {
+      weight: 720,
+      width: 86,
+      squareness: 80,
+      corner: 60,
+      cornerShape: 0,
+      spacing: 4,
+      features: ['ss01'],
+    },
+    'square poster highway gothic',
+  ],
+  [
+    {
+      weight: 880,
+      width: 104,
+      optical: 40,
+      roundness: 100,
+      corner: 80,
+      inner: 46,
+      xHeight: 26,
+      aperture: -10,
+      spacing: -4,
+      features: ['ss03'],
+    },
+    'geometric soft quirky grotesque',
+  ],
+  [
+    { weight: 700, width: 78, roundness: 100, corner: 60, inner: 30, xHeight: 20, spacing: 6 },
+    'poster soft highway square',
+  ],
+  [
+    {
+      weight: 380,
+      width: 106,
+      roundness: 100,
+      corner: 40,
+      inner: 40,
+      aperture: 30,
+      optical: 30,
+      spacing: 2,
+      features: ['ss03'],
+    },
+    'soft geometric humanist deco',
+  ],
+  [
+    { weight: 340, contrast: 80, flare: 34, optical: 100, terminal: 60, features: ['ss05', 'ss06'] },
+    'classic humanist deco soft',
+  ],
+  [{ weight: 900, contrast: 80, optical: 100, features: ['ss05'] }, 'classic deco quirky grotesque'],
+  [
+    { weight: 880, width: 96, flare: 50, contrast: 40, optical: 100, xHeight: 20, spacing: 4 },
+    'classic quirky humanist deco',
+  ],
+  [{ weight: 720, width: 84, contrast: -70, xHeight: 20, spacing: 4 }, 'poster gothic quirky deco'],
+  [
+    { weight: 640, stemCut: 30, terminal: 60, optical: 80, features: ['ss05'] },
+    'highway humanist classic soft',
+  ],
+  [
+    { weight: 700, width: 108, aperture: -60, optical: 90, xHeight: 16, features: ['ss05'] },
+    'grotesque gothic wide quirky',
+  ],
+  [
+    { weight: 420, width: 104, xHeight: -60, ascender: 40, optical: 80, features: ['ss05', 'ss06'] },
+    'deco geometric classic soft',
+  ],
+].map(([values, leads]) => ({ values: { ...plain, ...values }, leads: leads?.split(' ') }))
 const special = (key) =>
-  designs.filter((d) => d.values[key]).map((d) => ({ ...plain, ...d.values, mono: 0 }))
+  designs.filter((d) => d.values[key]).map((d) => ({ values: { ...plain, ...d.values, mono: 0 } }))
 const feet = special('serif'),
   gaps = special('stencil')
 /**
@@ -281,11 +377,17 @@ export function* relatives(studio, design, amount, count, random = Math.random) 
 }
 /** Something else entirely: a good starting point with a twist. Locked controls stay. */
 export function surprise(studio, design, random = Math.random) {
-  const pool = [...roots, ...(design.serif ? feet : []), ...(design.stencil ? gaps : [])]
-  const order = shuffled(pool, random)
+  const pool = [...roots, ...(design.serif ? feet : []), ...(design.stencil ? gaps : [])],
+    order = shuffled(pool, random)
   let next = design
-  for (const root of order.slice(0, 12)) {
-    next = withLocks(design, look(vary(root, 0.4, random)))
+  for (const { values, leads } of order.slice(0, 12)) {
+    const fit = leads && mixtures.filter((m) => leads.some((k) => m[k] > 50)),
+      start = fit ? { ...values, ...fit[Math.floor(random() * fit.length)] } : values,
+      found = look(vary(start, 0.4, random))
+    // Ligatures stay as they are.
+    const features = found.features.filter((f) => f !== 'liga')
+    if (design.features.includes('liga')) features.push('liga')
+    next = withLocks(design, { ...found, ...remix(design, found), features: features.sort() })
     if (apart(design, next) > 2 && sound(studio, next)) return next
   }
   return next

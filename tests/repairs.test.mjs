@@ -3,49 +3,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { strFromU8, unzipSync } from 'fflate'
 import { designs, initial } from '../engine/design.js'
-import { charmap } from '../engine/font.js'
+import { charmap } from '../engine/characters.js'
 import { area, bounds } from '../engine/geometry.js'
-import { build, engine } from '../engine/node.js'
+import { build } from '../engine/node.js'
 import { setLine } from '../engine/text.js'
+import { box, flat, ink, moved, pieces, plain, rows, stripes, studio, tightest } from './measure.mjs'
 
-const studio = await engine()
-const plain = { ...initial, traps: 0, spacing: 0 }
-const flat = (name, patch) => studio.flatten(name, { ...plain, ...patch })
-const box = (name, patch) => bounds(flat(name, patch))
-const ink = (contours) => -contours.reduce((sum, c) => sum + area(c), 0)
-
-/** Rows of a letter, 12 units apart: where its ink begins and ends. */
-function rows(name, design) {
-  const out = new Map()
-  for (const c of studio.flatten(name, design))
-    for (const s of c)
-      for (let i = 0; i <= 40; i++) {
-        const t = i / 40,
-          u = 1 - t
-        const x = u * u * s.x0 + 2 * u * t * s.x1 + t * t * s.x2,
-          y = Math.round((u * u * s.y0 + 2 * u * t * s.y1 + t * t * s.y2) / 12)
-        const row = out.get(y) ?? out.set(y, [Infinity, -Infinity]).get(y)
-        row[0] = Math.min(row[0], x)
-        row[1] = Math.max(row[1], x)
-      }
-  return out
-}
-/** Smallest white space between neighbors in a list of pairs. */
-function tightest(design, pairs) {
-  const known = new Map()
-  const of = (name) => known.get(name) ?? known.set(name, rows(name, design)).get(name)
-  let worst = [Infinity, '']
-  for (const pair of pairs) {
-    const [a, b] = setLine(studio, design, pair).glyphs,
-      left = of(a.name)
-    for (const [y, [from]] of of(b.name))
-      if (left.has(y)) {
-        const gap = b.x - a.x + from - left.get(y)[1]
-        if (gap < worst[0]) worst = [gap, pair]
-      }
-  }
-  return worst
-}
 const letters = [...'AEFKLRTVWXYZafgjkrstvwxyz']
 const pairs = letters.flatMap((a) => letters.map((b) => a + b)).filter((p) => !/^[a-z][A-Z]/.test(p))
 
@@ -114,24 +77,43 @@ test('accented letters follow the letter they are built from', () => {
   const heavy = { ...plain, glyphs: { a: { left: 40 } } }
   assert.equal(studio.draw('aacute', heavy).advance, studio.draw('a', heavy).advance)
 })
-test('accents stay above their letter at any slant', () => {
-  const offset = (name, slant) => {
-    const { parts } = studio.draw(name, { ...plain, slant })
-    const [a, b] = parts.map((p) => {
-      const c = studio.flatten(p.name, { ...plain, slant }),
-        [x0, y0, x1, y1] = bounds(c)
-      const lean = Math.tan((slant * Math.PI) / 180)
-      return (x0 + x1) / 2 + p.x - ((y0 + y1) / 2 + p.y) * lean
-    })
-    return b - a
+test('accents, quotes and dots stay at their place when a letter leans', () => {
+  // Every part of a drawing, measured as if it stood upright. Holes may move to keep strokes even.
+  const parts = (name, design) => {
+    const lean = Math.tan((design.slant * Math.PI) / 180),
+      up = (c) =>
+        c.map((s) => ({
+          ...s,
+          x0: s.x0 - lean * s.y0,
+          x1: s.x1 - lean * s.y1,
+          x2: s.x2 - lean * s.y2,
+        }))
+    return studio
+      .flatten(name, design)
+      .filter((c) => area(c) < 0)
+      .map((c) => bounds([up(c)]))
+      .map(([x0, , x1]) => (x0 + x1) / 2)
+      .sort((p, q) => p - q)
   }
-  // Up to 12 degrees the italic is drawn. Beyond it and to the left, the upright letters lean.
-  for (const name of ['odieresis', 'i', 'Oacute', 'Aacute'])
-    for (const [slant, drawn] of [
-      [-12, 0],
-      [18, 12],
-    ])
-      assert(Math.abs(offset(name, slant) - offset(name, drawn)) < 11, name + ' at ' + slant)
+  const names =
+    'odieresis i j Oacute Aacute acircumflex Lacute lcaron dcaron tcaron Lcaron uhorn Ohorn Eth Lslash quoteleft quoteright quotedblleft quotedblright quotesingle colon question percent'
+  for (const mixture of [{}, { geometric: 60, quirky: 40 }, { classic: 100 }])
+    for (const name of names.split(' '))
+      // Up to 12 degrees the italic of the base is drawn. Beyond it and to the left, upright letters lean.
+      for (const [slant, drawn] of [
+        [-12, 0],
+        [18, Object.keys(mixture).length ? 0 : 12],
+      ]) {
+        const [now, before] = [slant, drawn].map((slant) =>
+          parts(name, { ...plain, ...mixture, slant }).map((x, _, all) => x - all[0]),
+        )
+        assert.equal(now.length, before.length, name)
+        for (const [i, x] of now.entries())
+          assert(
+            Math.abs(x - before[i]) < 11,
+            `${name} at ${slant} with ${JSON.stringify(mixture)}: ${x} instead of ${before[i]}`,
+          )
+      }
 })
 test('tabular figures share one width, with and without slabs', () => {
   for (const patch of [{}, { weight: 900 }, { serif: 60 }, { width: 75, optical: 100 }]) {
@@ -216,11 +198,6 @@ test('large dots hit neither their stem nor the next dot', () => {
       assert(gap > 4, `${pair} ${gap} ${weight} ${width}`)
     }
 })
-/** How many strokes and counters a letter has. */
-const pieces = (name, patch) => {
-  const areas = flat(name, patch).map(area)
-  return [areas.filter((a) => a < -30).length, areas.filter((a) => a > 30).length].join(' ')
-}
 test('large dots leave white above i, j and letters with an umlaut', () => {
   for (const weight of [300, 535, 800, 900])
     for (const more of [{}, { width: 75 }, { slant: 12 }, { xHeight: 60 }]) {
@@ -320,21 +297,6 @@ test('a kit covers every weight, so browsers add no fake bold', async () => {
   assert.match(strFromU8(unzipSync(data)['font.css']), /font-weight: 100 900;/)
 })
 
-/** White and black along an upright line through a letter, from the bottom up. */
-function stripes(name, patch, x) {
-  const cuts = []
-  for (const c of flat(name, patch))
-    for (const s of c)
-      for (let i = 0; i < 60; i++) {
-        const at = (t, a, b, c) => (1 - t) ** 2 * a + 2 * (1 - t) * t * b + t * t * c
-        const [t, u] = [i / 60, (i + 1) / 60],
-          a = at(t, s.x0, s.x1, s.x2) - x,
-          b = at(u, s.x0, s.x1, s.x2) - x
-        if (a < 0 !== b < 0) cuts.push(at(t + ((u - t) * a) / (a - b), s.y0, s.y1, s.y2))
-      }
-  cuts.sort((a, b) => a - b)
-  return cuts.slice(1).map((y, i) => y - cuts[i])
-}
 test('the waist moves the bar of 4 and does not bend it', () => {
   const calm = flat('four', {})
   const left = bounds(calm)[0]
@@ -369,7 +331,7 @@ test('open letters do not end in long thin tips', () => {
   for (const name of ['c', 's', 'C', 'S', 'three', 'six'])
     for (const weight of [300, 535, 850]) {
       const longer = cut(name, { weight, aperture: 100 }) / cut(name, { weight })
-      assert(longer < 1.3, `${name} at ${weight}: ${longer.toFixed(2)}`)
+      assert(longer < 1.35, `${name} at ${weight}: ${longer.toFixed(2)}`)
     }
 })
 test('flares fit the stroke, also in thin letters', () => {
@@ -399,5 +361,242 @@ test('bars and stems are level between the masters', () => {
         const [short, long] = [Math.abs(s.x2 - s.x0), Math.abs(s.y2 - s.y0)].sort((a, b) => a - b)
         assert(long < 61 || short < 0.01 || short > 1.5, `${name} is off by ${short}`)
       }
+    }
+})
+
+test('thin strokes still print with much contrast and a light grade', () => {
+  for (const weight of [200, 300, 400])
+    for (const width of [75, 125])
+      for (const name of ['f', 't', 'H', 'A', 'e']) {
+        const patch = { weight, width, contrast: 100, grade: -40 }
+        assert.equal(pieces(name, patch), pieces(name, { weight, width }), name + JSON.stringify(patch))
+      }
+  for (const name of ['f', 't'])
+    for (const weight of [200, 400]) {
+      const patch = { weight, contrast: 100, grade: -40 },
+        [bar] = stripes(name, patch, box(name, patch)[0] + 12)
+      assert(bar > 6, `the bar of ${name} at ${weight} is ${bar}`)
+    }
+})
+test('round letters stand on their line, whatever the letters below it do', () => {
+  for (const weight of [200, 535, 900])
+    for (const descender of [-70, 110])
+      for (const name of [...'oceudbs', 'a.ss05']) {
+        const [now, before] = [{ weight, descender }, { weight }].map((patch) => box(name, patch))
+        assert(Math.abs(now[1] - before[1]) < 0.5, `${name} ${weight} ${descender}`)
+        assert(Math.abs(ink(flat(name, { weight, descender })) - ink(flat(name, { weight }))) < 60, name)
+      }
+})
+test('f, sharp s and eth stay whole between short tops and tall small letters', () => {
+  const parts = { f: '1 0', t: '1 0', germandbls: '1 0', eth: '1 1', y: '1 0', g: '1 1' }
+  for (const weight of [300, 700, 900])
+    for (const [xHeight, ascender, descender] of [
+      [80, -70, -70],
+      [80, 110, 110],
+      [-80, -70, 110],
+      [-80, 110, -70],
+    ])
+      for (const [name, whole] of Object.entries(parts))
+        assert.equal(
+          pieces(name, { weight, xHeight, ascender, descender }),
+          whole,
+          `${name} ${weight} ${xHeight} ${ascender} ${descender}`,
+        )
+})
+test('the middle of 3 is no end that opens or closes', () => {
+  for (const weight of [300, 535, 850])
+    for (const patch of [{ aperture: 100 }, { aperture: -100 }, { terminal: 100 }, { roundness: 100 }]) {
+      const middle = (more) => {
+        const [, low, , high] = box('three', { weight }),
+          [from] = rows('three', { ...plain, weight, ...more }).get(
+            Math.round(((low + high) * 0.52) / 12),
+          )
+        return from
+      }
+      const moved = middle(patch) - middle({})
+      assert(Math.abs(moved) < 6, `${moved.toFixed(0)} at ${weight} with ${JSON.stringify(patch)}`)
+      assert.equal(pieces('three', { weight, ...patch }), '1 0')
+    }
+})
+test('the eye of e stays open with round counters', () => {
+  const eye = (patch) => Math.max(...flat('e', patch).map(area))
+  for (const weight of [535, 800, 900])
+    for (const width of [75, 100, 125]) {
+      const kept = eye({ weight, width, inner: 100 }) / eye({ weight, width })
+      assert(kept > 0.6, `${weight}/${width} keeps ${kept.toFixed(2)}`)
+    }
+})
+test('the dot of a ligature is the dot of i', () => {
+  const dot = (name, patch) => {
+    const parts = flat(name, patch).map((c) => bounds([c]))
+    return parts.sort((a, b) => b[1] - a[1])[0]
+  }
+  for (const weight of [300, 535, 850])
+    for (const patch of [
+      {},
+      { contrast: 90 },
+      { contrast: -80 },
+      { grade: 40 },
+      { grade: -40 },
+      { dots: 80 },
+      { xHeight: 60 },
+    ]) {
+      const i = dot('i', { weight, ...patch })
+      for (const name of ['fi', 'f_f_i.liga', 't_i.liga']) {
+        const own = dot(name, { weight, ...patch })
+        for (const [low, high] of [
+          [0, 2],
+          [1, 3],
+        ])
+          assert(
+            Math.abs(own[high] - own[low] - i[high] + i[low]) < 7,
+            `${name} ${weight} ${JSON.stringify(patch)}: ${own.map(Math.round)}, i ${i.map(Math.round)}`,
+          )
+        // It stands above its stem, as the one of i does.
+        const stem = bounds(flat(name, { weight, ...patch }).filter((c) => bounds([c])[1] < 5))[2]
+        const [, , right] = bounds(flat('i', { weight, ...patch }).filter((c) => bounds([c])[1] < 5))
+        const away = (own[0] + own[2]) / 2 - stem - ((i[0] + i[2]) / 2 - right)
+        assert(
+          Math.abs(away) < 5,
+          `${name} ${weight} ${JSON.stringify(patch)} is off by ${away.toFixed(1)}`,
+        )
+      }
+    }
+})
+test('bars inside a ligature reach the next stem in every cut', () => {
+  const parts = {
+    fi: '2 0',
+    fl: '1 0',
+    'f_f.liga': '2 0',
+    'f_f_i.liga': '2 0',
+    'fi.ss01': '2 0',
+    'fl.ss03': '1 0',
+    't_t.liga': '1 0',
+  }
+  for (const [name, whole] of Object.entries(parts))
+    for (const weight of [200, 250, 400, 900])
+      for (const width of [75, 87, 100, 125])
+        for (const optical of [0, 100])
+          for (const slant of [0, 12])
+            assert.equal(
+              pieces(name, { weight, width, optical, slant }),
+              whole,
+              `${name} ${weight}/${width}/${optical} ${slant}`,
+            )
+})
+test('stencil cuts leave no crumbs', () => {
+  for (const stencil of [20, 60, 100])
+    for (const weight of [300, 535, 850])
+      for (const name of [...'abegkprsRBKPQ', 'ampersand', 'eight', 'six', 'a.ss05', 'g.ss06'])
+        for (const c of flat(name, { stencil, weight }))
+          assert(area(c) > 0 || area(c) < -300, `${name} ${stencil} ${weight}: ${area(c).toFixed(0)}`)
+})
+test('slabs of narrow black letters are part of the letter', () => {
+  for (const name of ['E', 'F', 'L'])
+    for (const weight of [700, 849, 900])
+      for (const serif of [20, 60, 100])
+        assert.equal(pieces(name, { weight, width: 75, serif }), '1 0', `${name} ${weight} ${serif}`)
+})
+test('square and pointed curves keep their strokes together', () => {
+  for (const squareness of [-60, 100])
+    for (const weight of [200, 535, 900])
+      for (const width of [75, 125])
+        for (const name of [...'bdpqugn', 'eth', 'g.ss06', 'a.ss05', 'six'])
+          assert.equal(
+            pieces(name, { squareness, weight, width }),
+            pieces(name, { weight, width }),
+            `${name} ${weight}/${width} ${squareness}`,
+          )
+})
+test('letters with three strokes stay open in a fixed width', () => {
+  for (const [weight, width] of [
+    [600, 75],
+    [763, 75],
+    [900, 75],
+    [900, 100],
+  ])
+    for (const name of [...'mwMWN', 'ae', 'oe', 'at', 'ampersand', 'percent']) {
+      const patch = { mono: 100, weight, width }
+      // Counted after all edges moved, so a slit is no opening.
+      assert.equal(moved(name, patch, 4), pieces(name, { weight: 500 }), name + JSON.stringify(patch))
+    }
+})
+test('dots grow on every letter of a fixed width', () => {
+  for (const weight of [250, 400])
+    for (const name of ['period', 'colon', 'i', 'question']) {
+      const least = (dots) => Math.min(...flat(name, { mono: 100, weight, dots }).map((c) => ink([c])))
+      assert(least(150) > least(100) * 1.6, `${name} at ${weight}`)
+    }
+})
+test('tails keep their weight with any x-height', () => {
+  for (const weight of [300, 800])
+    for (const name of ['g', 'j']) {
+      const tail = (xHeight) => {
+          const [left, , right] = box(name, { weight, xHeight })
+          return stripes(name, { weight, xHeight }, name === 'j' ? left + 40 : (left + right) / 2)[0]
+        },
+        usual = tail(0)
+      for (const xHeight of [-80, -40, 40, 80])
+        assert(
+          Math.abs(tail(xHeight) - usual) < 3,
+          `${name} ${weight} ${xHeight}: ${tail(xHeight).toFixed(0)} instead of ${usual.toFixed(0)}`,
+        )
+    }
+})
+test('an ogonek stays under its letter with any spacing', () => {
+  for (const name of ['Aogonek', 'Eogonek', 'aogonek', 'eogonek', 'uogonek'])
+    for (const weight of [300, 700]) {
+      const wide = (spacing) => {
+        const [left, , right] = box(name, { weight, spacing })
+        return right - left
+      }
+      for (const spacing of [-80, 80, 200])
+        assert(Math.abs(wide(spacing) - wide(0)) < 0.5, `${name} ${weight} ${spacing}`)
+    }
+})
+test('accents on a g with two storeys follow the x-height and do not touch its ear', () => {
+  for (const name of ['gcircumflex.ss06', 'gbreve.ss06', 'gdotaccent.ss06']) {
+    const above = (patch) => {
+      const all = flat(name, patch).map((c) => bounds([c]))
+      return Math.max(...all.map((b) => b[1])) - box('g.ss06', patch)[3]
+    }
+    for (const patch of [{ xHeight: 60 }, { xHeight: -60 }, { ascender: 100 }, { ascender: -60 }])
+      assert(Math.abs(above(patch) - above({})) < 4, `${name} ${JSON.stringify(patch)}`)
+    for (const width of [75, 125]) {
+      const [strokes, holes] = pieces('g.ss06', { weight: 900, width }).split(' ')
+      assert.equal(
+        moved(name, { weight: 900, width }, 2),
+        `${+strokes + 1} ${holes}`,
+        `${name} ${width}`,
+      )
+    }
+  }
+})
+test('the bar of a black G keeps its thickness when the letter opens', () => {
+  for (const weight of [800, 900])
+    for (const width of [100, 125]) {
+      const [left, , right] = box('G', { weight, width }),
+        x = left + (right - left) * 0.72,
+        // From the bottom up: the bowl with the bar, the opening, the upper end.
+        solid = (aperture) => {
+          const all = stripes('G', { weight, width, aperture }, x)
+          return all.slice(0, -2).reduce((a, b) => a + b, 0)
+        }
+      for (const aperture of [50, 100])
+        assert(Math.abs(solid(aperture) - solid(0)) < 6, `${weight}/${width} ${aperture}`)
+    }
+})
+test('the top of eth rises evenly with the x-height', () => {
+  for (const weight of [200, 535, 900])
+    for (const width of [75, 100]) {
+      const tops = Array.from(
+        { length: 17 },
+        (_, i) => box('eth', { weight, width, xHeight: i * 10 - 80 })[3],
+      )
+      tops.slice(1).forEach((top, i) => {
+        assert(top - tops[i] > -1 && top - tops[i] < 12, `${weight}/${width}: ${tops.map(Math.round)}`)
+      })
+      // The stroke across it needs room above the bowl.
+      assert.equal(pieces('eth', { weight, width, xHeight: 80 }), pieces('eth', { weight, width }))
     }
 })

@@ -3,10 +3,11 @@
  * Letters are drawn into a small grid, where strokes and gaps can be measured whatever made them.
  * Every change it suggests was tried first: the finding has to go away and nothing new may appear.
  */
-import { controls, initial, withLocks } from './design.js'
-import { charmap, kerning } from './font.js'
+import { charmap } from './characters.js'
+import { controls, initial, skeletons, withLocks } from './design.js'
 import { area, at, bounds, intersect } from './geometry.js'
-import { Studio } from './outline.js'
+import { Studio, reshaped, stem } from './outline.js'
+import { kerning } from './positions.js'
 import { edges } from './spacing.js'
 
 /** What a design is for, and how large it is set there. Sizes are the smallest ones that must work. */
@@ -181,7 +182,7 @@ function needles(contours) {
 export const weightOf = (contours) => -contours.reduce((n, c) => n + area(c), 0)
 /** The same weight and proportions without any reshaping. */
 export function calmDesign(d) {
-  const keep = ['weight', 'width', 'optical', 'mono', 'dots', 'grade', 'spacing']
+  const keep = [...skeletons, 'weight', 'width', 'optical', 'mono', 'dots', 'grade', 'spacing']
   return { ...initial, traps: 0, ...Object.fromEntries(keep.map((k) => [k, d[k]])) }
 }
 
@@ -306,8 +307,9 @@ const rules = {
         const plain = r.calm.draw(name, calm).contours,
           b = bounds(plain)
         const found = faults(contours, { ink: weightOf(plain), w: b[2] - b[0] }, d.serif)
-        if (d.points[name]) {
-          const { [name]: _, ...points } = d.points
+        const moved = reshaped(d.points, name)
+        if (moved.length) {
+          const points = Object.fromEntries(Object.entries(d.points).filter(([n]) => !moved.includes(n)))
           if (needles(contours) > needles(r.calm.draw(name, { ...d, points }).contours))
             found.push('fold')
         }
@@ -330,8 +332,14 @@ const rules = {
       ]
     },
     help: (d, { names }) => [
-      ...(names.some((n) => d.points[n])
-        ? [{ points: Object.fromEntries(Object.entries(d.points).filter(([n]) => !names.includes(n))) }]
+      ...(Object.keys(d.points).some((n) => names.includes(stem(n)))
+        ? [
+            {
+              points: Object.fromEntries(
+                Object.entries(d.points).filter(([n]) => !names.includes(stem(n))),
+              ),
+            },
+          ]
         : []),
       ...(names.some((n) => d.glyphs[n])
         ? [{ glyphs: Object.fromEntries(Object.entries(d.glyphs).filter(([n]) => !names.includes(n))) }]

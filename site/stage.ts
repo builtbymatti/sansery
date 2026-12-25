@@ -1,6 +1,6 @@
 /** The headline as a working drawing: live letters, their guide lines and points to pull. */
 import { bounds, cast } from '../engine/geometry.js'
-import { charmap } from '../engine/font.js'
+import { charmap } from '../engine/characters.js'
 import { pathData, setLine } from '../engine/text.js'
 import { $, calm, track } from '../src/dom'
 import { studio } from '../src/live'

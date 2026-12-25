@@ -5,11 +5,15 @@ import { change, doc, open, recent, step } from './model'
 import { download, exportFiles, saveLicense } from './export'
 import { glyphName, sketch } from './live'
 import { addPreset, applyLook, everyPreset, setFeature, word } from './rails'
-import { reveal, setValue } from './dock'
+import { reveal } from './dock'
+import { setValue } from './values'
 import { closeMenus, dialog, modal } from './modal'
 import { copyMessage, onThisComputer } from './handoff'
 import { pictureDialog } from './picture'
 import { drawable, lacking } from '../engine/picture.js'
+import { sources } from '../engine/sources.js'
+import { bounds } from '../engine/geometry.js'
+import { pathData, setLine } from '../engine/text.js'
 import {
   alternates,
   groups,
@@ -22,6 +26,7 @@ import {
   specs,
   weights,
   type Design,
+  type Glyph,
 } from './types'
 
 function ask(title: string, value: string, action: string, done: (v: string) => void, more = '') {
@@ -147,12 +152,22 @@ export function editText() {
     }
   })
 }
+type Source = { name: string; copyright: string }
+/** Every typeface with a link to the people who drew it. */
+const named = (list: Source[]) =>
+  list
+    .map(
+      ({ name, copyright }) =>
+        `<a href="${copyright.match(/https:[^\s),]+/)![0]}" target="_blank" rel="noopener">${name}</a>`,
+    )
+    .join(', ')
+    .replace(/, (?=<a[^>]*>[^<]*<\/a>$)/, ' and ')
 export function about() {
   modal(
     'Sansery',
     `<div class="about"><p>A workshop for sans serifs that runs in your browser. What you draw stays there until you copy or export it.</p>
  <p>Write in the canvas, then drag the pictures on the cards. Each picture is a live cut of the letter part it changes. Open a letter to change it alone, down to single points.</p>
- <p>The outlines start from <a href="https://github.com/github/mona-sans" target="_blank" rel="noopener">Mona Sans</a> by GitHub and Degarism. Fonts you export stay under the <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL Open Font License 1.1</a>: use them anywhere, also commercially, just not under the name Mona.</p>
+ <p>Letters are mixed from ${Object.keys(sources).length} open typefaces: ${named(Object.values(sources))}. Fonts you export stay under the <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL Open Font License 1.1</a>: use them anywhere, also commercially, just not under the names Mona or Josefin Sans.</p>
  <p>Agents can design here too. <code>npx -y sansery-mcp</code> gives them the same controls as an MCP server.</p></div>`,
   )
 }
@@ -213,11 +228,39 @@ export function shortcuts() {
 }
 
 const chosenWeights = new Set([400, 700])
+/** A name that gets heavier from letter to letter, as everything between comes in one file. */
+function rising(d: Design, text: string, w: number, h: number) {
+  const chars = Array.from(text),
+    last = Math.max(1, chars.length - 1),
+    box = [Infinity, -Infinity],
+    ink: [Glyph['contours'], number][] = []
+  let x = 0
+  chars.forEach((ch, i) => {
+    const at = { ...d, weight: 200 + (700 * i) / last } as Design,
+      line = setLine(sketch, at, ch)
+    for (const g of line.glyphs) {
+      const c = sketch.flatten(g.name, at)
+      if (!c.length) continue
+      const b = bounds(c)
+      box[0] = Math.min(box[0], b[0] + x)
+      box[1] = Math.max(box[1], b[2] + x)
+      ink.push([c, x])
+    }
+    x += line.width
+  })
+  if (!ink.length) return ''
+  const k = Math.min((h * 0.44) / 720, w / (box[1] - box[0])),
+    { cap } = sketch.draw('H', d).metrics
+  return ink
+    .map(([c, at]) => pathData(c, w / 2 + (at - (box[0] + box[1]) / 2) * k, h / 2 + (cap / 2) * k, k))
+    .join('')
+}
 export function exportDialog() {
   const d = doc.design
   const formats = [
-    ['kit', 'This cut', 'Desktop and web font with a test page'],
-    ['family', 'Whole family', 'Several weights, with italics if you like'],
+    ['kit', 'Everything', 'This cut, the variable font and a test page'],
+    ['variable', 'Variable font', 'All weights in one file, with italics if you like'],
+    ['family', 'Family', 'Several weights as files of their own'],
     ['ttf', 'Desktop font', 'TTF, to install on a computer'],
     ['woff2', 'Web font', 'WOFF2, to use on a website'],
     ['svg', 'Text as vector', 'SVG outlines, for a logo'],
@@ -233,7 +276,7 @@ export function exportDialog() {
         `<label class="choice"><input type="radio" name="format" value="${value}"${i ? '' : ' checked'}/><span>${label}<small>${hint}</small></span></label>`,
     )
     .join('')}</fieldset>
-  <fieldset id="styles" hidden><legend class="over">Weights</legend><div class="styles">${Object.entries(
+  <fieldset id="styles" hidden><div id="weights"><span class="over">Weights</span><div class="styles">${Object.entries(
     weights,
   )
     .map(([w, label]) => {
@@ -242,7 +285,7 @@ export function exportDialog() {
     })
     .join(
       '',
-    )}</div><label class="line"><span>Add italics</span><input type="checkbox" class="tick" id="italics"/></label></fieldset>
+    )}</div></div><label class="line"><span>Add italics</span><input type="checkbox" class="tick" id="italics"/></label></fieldset>
   <div id="vector" hidden><label class="over" for="vector-text">Text</label><input class="field" id="vector-text" maxlength="125" value="${escape(doc.sample)}" autocomplete="off" spellcheck="false"/></div>
   <p class="note">Only want to show it? <button id="to-picture">Save a picture</button></p>
   <p class="note">Free to use and share under the SIL Open Font License. <button id="ofl">Save license</button></p>`,
@@ -265,8 +308,8 @@ export function exportDialog() {
     const text = input('#vector-text').value.normalize('NFC')
     const reason = format === 'svg' && lacking(sketch, next, text)
     if (reason) throw Error(reason)
-    const options = { styles, italics: input('#italics').checked, text }
-    return { next, format, options }
+    const italics = ['family', 'variable'].includes(format) && input('#italics').checked
+    return { next, format, options: { styles, italics, text } }
   }
   on('#hand-over', () => {
     try {
@@ -280,23 +323,37 @@ export function exportDialog() {
   })
   const show = () => {
     const format = input('input[name="format"]:checked').value
-    $('#styles').hidden = format !== 'family'
+    $('#styles').hidden = !['family', 'variable'].includes(format)
+    $('#weights').hidden = format !== 'family'
     $('#vector').hidden = format !== 'svg'
-    const text = drawable(sketch, d, input(format === 'svg' ? '#vector-text' : '#family').value)
-    $('.export-word path').setAttribute('d', text && word(d, text, 540, 110))
+    const text = drawable(sketch, d, input(format === 'svg' ? '#vector-text' : '#family').value),
+      set = format === 'variable' ? rising : word
+    $('.export-word path').setAttribute('d', text && set(d, text, 540, 110))
     $('.export-word path').setAttribute('transform', 'translate(10 0)')
   }
   for (const n of all<HTMLInputElement>('.formats input')) n.onchange = show
   for (const n of all<HTMLInputElement>('.styles input'))
     n.onchange = () => (n.checked ? chosenWeights.add(+n.value) : chosenWeights.delete(+n.value))
   input('#family').oninput = input('#vector-text').oninput = show
-  on('#ofl', saveLicense)
+  on('#ofl', () => saveLicense(doc.design))
   on('#to-picture', pictureDialog)
   show()
 }
 
 /** Everyday words that lead to a control. */
 const also: Record<string, string> = {
+  geometric: 'circle round modernist bauhaus futuristic',
+  deco: 'art nouveau vintage elegant low theatre',
+  classic: 'roman old style book elegant literary',
+  humanist: 'calligraphic pen warm friendly organic',
+  soft: 'gentle calm warm quiet',
+  gothic: 'american news newspaper sturdy plain',
+  grotesque: 'swiss modern brutal closed',
+  quirky: 'french odd character playful strange unusual',
+  highway: 'road signs signage traffic',
+  square: 'techno sport boxy machine rounded rectangle',
+  poster: 'tall narrow condensed headline',
+  wide: 'broad extended stretched',
   weight: 'bold thick thin heavy light black fat',
   width: 'narrow wide condensed extended stretch',
   grade: 'bold dark mode heavier',
@@ -332,6 +389,7 @@ const also: Record<string, string> = {
   mono: 'code fixed width typewriter',
 }
 const groupIcon: Record<string, Icon> = {
+  skeleton: 'skeleton',
   shape: 'outline',
   heights: 'guides',
   curves: 'curves',
@@ -390,7 +448,7 @@ function entries(query: string, openLetter: (c: string) => void): Entry[] {
             label,
             note: doc.design.features.includes(k) ? 'Turn off' : 'Turn on',
             icon: 'swap' as Icon,
-            words: `${label} alternate letter ${ch}`,
+            words: `${label} alternate letter ${ch}${k === 'liga' ? ' joined fl ff arrows' : ''}`,
             run: () => setFeature(k, !doc.design.features.includes(k)),
           })),
         ]

@@ -130,6 +130,61 @@ for lk in gpos.LookupList.Lookup:
                     bases.setdefault(name, []).append((classes + c, anchor(a)))
         classes += st.ClassCount
 
+# In some cuts the crossbars inside a ligature stop short of what follows. Here they overlap, so no seam
+# shows. The points at their ends, and how much longer they get.
+SEAMS = {
+    name: {15: 36, 16: 36, 35: 36, 36: 36, 41: 8, 42: 8} for name in ("f_f_i.liga", "f_f_i.liga.ss01")
+} | {name: {21: 10, 22: 10} for name in ("fi", "fi.ss01", "fl.ss03")}
+
+# The dot of these ligatures is smaller than the one of i. They take the dot of another ligature, which is
+# the one of i, and keep its place above the stem. First the point where the dot starts and the corner at
+# the top right of the stem, then the same two points of the other ligature.
+DOTS = {
+    "t_i.liga": ("fi", 22, 10, 28, 25),
+    "t_i.liga.ss01": ("fi.ss01", 22, 10, 28, 25),
+}
+
+
+def layers_of(name, pts, adv, hooks=()):
+    """How a drawing changes: for every region of the design space the way of each point and of the advance."""
+    g = glyf[name]
+    ends = [] if g.isComposite() else getattr(g, "endPtsOfContours", [])
+    layers = {}
+    for v in gvar.variations.get(name, []):
+        if g.isComposite():
+            v.coordinates = [c or (0, 0) for c in v.coordinates]
+        else:
+            v.calcInferredDeltas(pts + [(0, 0), (adv, 0), (0, 0), (0, 0)], ends)
+        v.roundDeltas()
+        c = v.coordinates
+        left = c[-4][0]
+        layer = layers.setdefault(region(v.axes), [[0, 0] for _ in range(len(pts) + len(hooks))] + [0])
+        for i, (x, y) in enumerate(c[:-4]):
+            layer[i][0] += x - left
+            layer[i][1] += y
+        layer[-1] += c[-3][0] - left
+    return layers
+
+
+def borrow(name, pts, layers):
+    """Replace the dot of a ligature."""
+    other, dot, corner, its_dot, its_corner = DOTS[name]
+    its_pts = list(glyf[other].coordinates)
+    its = layers_of(other, its_pts, hmtx[other][0])
+    n = len(its_pts) - its_dot
+    assert len(pts) - dot == n and list(glyf[name].flags[dot:]) == list(glyf[other].flags[its_dot:]), name
+    for i in range(n):
+        x, y = its_pts[its_dot + i]
+        pts[dot + i] = (x - its_pts[its_corner][0] + pts[corner][0], y)
+    still = [[0, 0] for _ in its_pts] + [0]
+    for r in {**layers, **its}:
+        layer = layers.setdefault(r, [[0, 0] for _ in pts] + [0])
+        from_ = its.get(r, still)
+        for i in range(n):
+            x, y = from_[its_dot + i]
+            layer[dot + i] = [x - from_[its_corner][0] + layer[corner][0], y]
+
+
 # A glyph record: kind, advance, then the drawing followed by its deltas.
 index = []
 for name in order:
@@ -152,26 +207,16 @@ for name in order:
     else:
         pts = []
         data.extend([0, adv])
-    for x, y in pts:
-        data.extend([x, y])
+    layers = layers_of(name, pts, adv, hooks)
+    if name in DOTS:
+        borrow(name, pts, layers)
+    longer = SEAMS.get(name, {})
+    assert all(pts[i][0] == pts[i + 1][0] for i in [*longer][::2]), name
+    for i, (x, y) in enumerate(pts):
+        data.extend([x + longer.get(i, 0), y])
     data.append(len(hooks))
     for kind, cls, (x, y, *_) in hooks:
         data.extend([kind, cls, x, y])
-    layers = {}
-    for v in gvar.variations.get(name, []):
-        ends = [] if g.isComposite() else getattr(g, "endPtsOfContours", [])
-        if g.isComposite():
-            v.coordinates = [c or (0, 0) for c in v.coordinates]
-        else:
-            v.calcInferredDeltas(pts + [(0, 0), (adv, 0), (0, 0), (0, 0)], ends)
-        v.roundDeltas()
-        c = v.coordinates
-        left = c[-4][0]
-        layer = layers.setdefault(region(v.axes), [[0, 0] for _ in range(len(pts) + len(hooks))] + [0])
-        for i, (x, y) in enumerate(c[:-4]):
-            layer[i][0] += x - left
-            layer[i][1] += y
-        layer[-1] += c[-3][0] - left
     for i, (_, _, (_, _, dx, dy)) in enumerate(hooks):
         for axis, table in enumerate((dx, dy)):
             for r, v in table.items():
@@ -233,8 +278,9 @@ for base, d in rows:
     d = dict(d)
     data.extend([base, *(d.get(r, 0) for r in used)])
 
-# Discretionary substitutions stay available in exported fonts. Ligatures and
-# automatic optical swaps do not, the editor owns those decisions.
+# Discretionary substitutions stay available in exported fonts. Automatic optical swaps do not, the
+# editor owns those decisions. Ligatures depend on the design, so their lookup is empty here and gets
+# its rules when a font is written.
 gsub = font["GSUB"].table
 gsub.FeatureVariations = None
 gsub.Version = 0x00010000
@@ -247,11 +293,59 @@ for rec in gsub.FeatureList.FeatureRecord:
             for sub in gsub.LookupList.Lookup[i].SubTable
             for k, v in sub.mapping.items()
         }
-    if rec.FeatureTag in ("liga", "aalt", "rlig"):
+    if rec.FeatureTag in ("aalt", "rlig"):
         rec.Feature.LookupListIndex = []
         rec.Feature.LookupCount = 0
+    if rec.FeatureTag == "liga":
+        (joins,) = rec.Feature.LookupListIndex
+hole = ot.LigatureSubst()
+hole.ligatures = {}
+link = ot.ExtensionSubst()
+link.Format, link.ExtensionLookupType, link.ExtSubTable = 1, 4, hole
+lookup = gsub.LookupList.Lookup[joins]
+lookup.LookupType, lookup.LookupFlag, lookup.SubTable, lookup.SubTableCount = 7, 0, [link], 1
+
+
+def add_ligatures(tag, sets):
+    """A feature of our own, for every script and language."""
+
+    def ligature(glyph, rest):
+        lig = ot.Ligature()
+        lig.LigGlyph, lig.Component, lig.CompCount = glyph, rest, len(rest) + 1
+        return lig
+
+    rules, lookup, rec = ot.LigatureSubst(), ot.Lookup(), ot.FeatureRecord()
+    rules.ligatures = {first: [ligature(*l) for l in ligs] for first, ligs in sets.items()}
+    lookup.LookupType, lookup.LookupFlag, lookup.SubTable, lookup.SubTableCount = 4, 0, [rules], 1
+    lookups, records = gsub.LookupList, gsub.FeatureList.FeatureRecord
+    lookups.Lookup.append(lookup)
+    lookups.LookupCount = len(lookups.Lookup)
+    rec.FeatureTag, rec.Feature = tag, ot.Feature()
+    rec.Feature.FeatureParams = None
+    rec.Feature.LookupListIndex, rec.Feature.LookupCount = [lookups.LookupCount - 1], 1
+    # Features are sorted by their tag, and languages count them.
+    at = next(i for i, r in enumerate(records) if r.FeatureTag > tag)
+    records.insert(at, rec)
+    gsub.FeatureList.FeatureCount = len(records)
+    for script in gsub.ScriptList.ScriptRecord:
+        languages = [script.Script.DefaultLangSys, *(r.LangSys for r in script.Script.LangSysRecord)]
+        for language in languages:
+            index = [i + (i >= at) for i in language.FeatureIndex]
+            language.FeatureIndex = sorted([*index, at])
+            language.FeatureCount = len(language.FeatureIndex)
+
+
+# Arrows as people type them. Apps keep this feature off until somebody asks for it.
+add_ligatures(
+    "dlig",
+    {
+        "less": [("arrowboth", ["hyphen", "greater"]), ("arrowleft", ["hyphen"])],
+        "hyphen": [("arrowright", ["greater"])],
+    },
+)
+# Version 1.2 is the one that keeps the sets of accents, which some substitutions look for.
 gdef.VarStore = None
-gdef.Version = 0x00010000
+gdef.Version = 0x00010002
 blobs = {}
 for tag in ("GSUB", "GDEF"):
     raw = font[tag].compile(font)
@@ -269,6 +363,7 @@ header = dict(
     index=index,
     cmap={cp: gid(n) for cp, n in sorted(characters.items())},
     features=features,
+    joins=joins,
     kern=dict(lookups=kern, at=kern_at, regions=used, rows=len(rows)),
     marks=classes,
     blobs=blobs,

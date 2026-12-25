@@ -1,6 +1,6 @@
 /** The open document: current design, undo history and the morph between two designs. */
 import { calm, read, store } from './dom'
-import { initial, mix, parse, readDesign, same, type Design } from './types'
+import { initial, mix, opening, parse, readDesign, same, type Design } from './types'
 
 type Listener = (design: Design) => void
 const past: Design[] = [],
@@ -13,11 +13,11 @@ let before: Design | null = null,
 
 export const doc = {
   /** What the document is. */
-  design: initial,
+  design: opening,
   /** What is on screen. Differs from `design` while letters morph. */
-  shown: initial,
+  shown: opening,
   /** Where this session of changes began, for comparing. */
-  start: initial,
+  start: opening,
   sample: 'Signal',
   phrase: 'Sphinx of black quartz, judge my vow. 0123456789',
 }
@@ -43,6 +43,19 @@ export function save() {
   store('project', { design: doc.design, start: doc.start, sample: doc.sample, phrase: doc.phrase })
   for (const fn of saved) fn()
 }
+type Edits = Design['glyphs']
+/** Edits to single letters on the way from one design to another. */
+function between(a: Edits, b: Edits, t: number) {
+  if (a === b || same(a, b)) return b
+  const out: Edits = {}
+  for (const g of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const [from, to] = [a[g] ?? {}, b[g] ?? {}],
+      edits: Record<string, number> = (out[g] = {})
+    for (const k of new Set([...Object.keys(from), ...Object.keys(to)]))
+      edits[k] = (from[k] ?? 0) * (1 - t) + (to[k] ?? 0) * t
+  }
+  return out
+}
 /** Letters travel to the new design instead of jumping. */
 function glide(to: Design) {
   cancelAnimationFrame(morph)
@@ -56,7 +69,14 @@ function glide(to: Design) {
   const step = (now: number) => {
     const t = Math.min(1, Math.max(0, (now - begin) / length)),
       eased = 1 - (1 - t) ** 3
-    doc.shown = t < 1 ? ({ ...to, ...mix(from, to, eased, false) } as Design) : to
+    doc.shown =
+      t < 1
+        ? ({
+            ...to,
+            ...mix(from, to, eased, false),
+            glyphs: between(from.glyphs, to.glyphs, eased),
+          } as Design)
+        : to
     for (const fn of listeners) fn(doc.shown)
     if (t < 1) morph = requestAnimationFrame(step)
   }
@@ -73,12 +93,18 @@ export function commit() {
   }
   before = null
 }
-/** Apply a change. Live changes belong to a gesture that ends with commit(). */
-export function change(partial: Partial<Design>, live = false) {
+/** The design at the start of the open gesture. */
+export const begun = () => before ?? doc.design
+/**
+ * Apply a change. Live changes belong to a gesture that ends with commit(). The first one may glide,
+ * as after a press on a spot far away.
+ */
+export function change(partial: Partial<Design>, live: boolean | 'glide' = false) {
   if (!live) commit()
   before ??= doc.design
   doc.design = parse({ ...doc.design, ...partial })
-  if (live) {
+  if (live === 'glide') glide(doc.design)
+  else if (live) {
     cancelAnimationFrame(morph)
     doc.shown = doc.design
     repaint()
@@ -101,7 +127,8 @@ export type Kept = { design: Design; at: number }
 export const recent = () => read<Kept[]>('recent', []).filter((r) => r?.design?.name)
 function keep(old: Design, next: Design) {
   const list = recent().filter((r) => !same(r.design, old) && !same(r.design, next))
-  if (!same(old, next) && !same(old, initial)) list.unshift({ design: old, at: Date.now() })
+  if (!same(old, next) && !same(old, initial) && !same(old, opening))
+    list.unshift({ design: old, at: Date.now() })
   // An agent sends many versions of one name. The last three leave room for other typefaces.
   const seen: Record<string, number> = {}
   store(

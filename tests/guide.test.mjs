@@ -19,9 +19,9 @@ test('there is one page for each topic', async () => {
   for (const [topic, text] of Object.entries(pages)) assert(text.length < 6500, topic + ' is too long')
 })
 test('settings, alternates and values in the guide exist', () => {
-  const known = [...Object.keys(controls), ...Object.keys(alternates), ...names, ...formats]
+  const known = [...Object.keys(controls), ...Object.keys(alternates), ...names, ...formats, 'mixtures']
   const other =
-    /^(glyphs|pairs|features|sample|base|italics|localFont|\w+_\w+|h1|font.*|weight: .*|line-height|letter.*|OFL.*|@.*|\{.*)$/
+    /^(glyphs|pairs|features|sample|base|italics|localFont|\w+_\w+|h1|font.*|variable\.css|\w+ Variable|weight: .*|line-height|letter.*|OFL.*|@.*|\{.*)$/
   for (const [topic, text] of Object.entries(pages)) {
     for (const [, word] of text.replace(/```[^`]+```/g, '').matchAll(/`([^`]+)`/g))
       assert(known.includes(word) || other.test(word), `${topic} names ${word}`)

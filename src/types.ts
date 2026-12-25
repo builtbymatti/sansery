@@ -19,6 +19,8 @@ export type Design = Record<string, any> & {
   points: Record<string, Record<string, Move>>
   pairs: Record<string, number>
 }
+/** Shares of the typefaces that letters are made from, and those that must not change. */
+export type Mixture = Record<string, any> & { locks: string[] }
 export type Look = Record<string, any> & { features: string[] }
 export type Preset = { label: string; values: Look }
 export type Segment = {
@@ -32,6 +34,8 @@ export type Segment = {
 }
 export type Glyph = {
   name: string
+  /** The drawing that points moved by hand belong to. A letter has several when typefaces build it differently. */
+  places: string
   kind: string
   advance: number
   contours: Segment[][]
@@ -51,6 +55,18 @@ export const needs = engine.needs as unknown as Record<string, [string, number]>
 export const alternates = engine.alternates as unknown as Record<string, [string, string]>
 export const presets = engine.designs as unknown as Preset[]
 export const weights = engine.weights as unknown as Record<string, string>
+/** The typefaces that letters can be mixed from. */
+export const skeletons = engine.skeletons as string[]
+export const remix = engine.remix as unknown as (
+  d: Mixture,
+  parts: Record<string, number>,
+) => Record<string, number>
+export const reshare = engine.reshare as unknown as (
+  d: Mixture,
+  wanted: Record<string, number>,
+) => Record<string, number>
+/** Parts from 0 to 1, with the base in front. */
+export const shares = engine.shares as unknown as (d: Record<string, any>) => number[]
 export const keys = Object.keys(controls)
 export const parse = (value: unknown) => engine.parseDesign(value as any) as unknown as Design
 /** From a link, settings, JSON or a message with one of them inside. */
@@ -61,7 +77,10 @@ export const brief = links.brief as unknown as (d: Design) => Partial<Design>
 export const mix = engine.blend as unknown as (a: Look, b: Look, t: number, whole?: boolean) => Look
 export const withLocks = engine.withLocks as unknown as (d: Design, changes: object) => Design
 export const lookOf = engine.look as unknown as (d: Design) => Look
+/** What a design means that leaves something out. */
 export const initial = parse(engine.initial)
+/** What the editor shows first. */
+export const opening = parse(engine.opening)
 export const { normalizeName, slug } = engine as any as {
   normalizeName: (s: string) => string
   slug: (d: Design) => string

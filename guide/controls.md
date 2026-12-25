@@ -1,6 +1,6 @@
 # How strong, and what goes together
 
-All values were compared in the same word at 118 and at 16 pixels, starting from the normal design with `traps` 0.
+All values were compared in the same word at 118 and at 16 pixels, on several skeletons, with `traps` 0.
 
 ## How strong
 
@@ -22,6 +22,17 @@ One control in the middle column is a typeface with an idea. Two work when they 
 Up to 36, `traps` only cut tight joins such as those of n and d. From 40 on they cut T, E and H too.
 
 `corner`, `roundness` and `contrast` need some `weight` to show. Under 350 they do almost nothing.
+
+## What the skeleton brings along
+
+A skeleton changes where zero is, so some controls need less:
+
+- `square` has straight sides. `squareness` 0 to 20 is enough.
+- `classic` and `humanist` have thinner crossbars. Keep `contrast` under 30, and under 10 for text.
+- `deco` and `soft` have low small letters. For text raise `xHeight` by 10 to 20, and don't lower it.
+- `poster` is narrow at `width` 100, and very narrow at 75. `wide` is the other way round: at 85 it is as wide as a normal typeface.
+- `quirky` has deep joins and shapes of its own. Skip `traps`.
+- `highway` and `classic` cut their stems at an angle. Add `stemCut` only to make that the idea.
 
 ## Size decides more than style
 
@@ -59,4 +70,4 @@ Up to 36, `traps` only cut tight joins such as those of n and d. From 40 on they
 
 ## Single letters
 
-Change a letter in `glyphs` when one letter bothers you, not the whole typeface. The values are added to those of the family. Tight pairs go into `pairs`, such as `{"T i": 20}`. Look at Ti, rt, ry and kx first, they stand closest.
+Change a letter in `glyphs` when one letter bothers you, not the whole typeface. The values are added to those of the family. That goes for the skeleton too: with 60 `geometric` and 40 `quirky` in the family, `{"g": {"quirky": 60, "geometric": -60}}` takes the g from the second one alone. Tight pairs go into `pairs`, such as `{"T i": 20}`. Look at Ti, rt, ry and kx first, they stand closest.

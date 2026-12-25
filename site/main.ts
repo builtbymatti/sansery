@@ -363,7 +363,7 @@ async function begin() {
   take.onclick = async () => {
     if (!name.reportValidity()) return
     take.disabled = true
-    label.set('Drawing 797 glyphs')
+    label.set('Drawing 796 glyphs')
     try {
       await exportFiles({ ...doc.design, name: normalizeName(name.value) }, 'kit')
       label.set('Saved to your downloads')

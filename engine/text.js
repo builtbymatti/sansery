@@ -1,6 +1,7 @@
 /** Sets a line of text as vector outlines. Used for proofs, previews and SVG export. */
-import { charmap, kerning } from './font.js'
+import { spell } from './characters.js'
 import { bounds } from './geometry.js'
+import { kerning } from './positions.js'
 
 const n = (v) => String(Math.round(v * 100) / 100)
 /** SVG path data. Outlines are y-up, SVG is y-down. */
@@ -20,13 +21,11 @@ export function pathData(contours, x = 0, y = 0, k = 1) {
 /** Glyphs of a line with their positions in thousandths of the font size. */
 export function setLine(studio, design, text) {
   const { m } = studio,
-    map = charmap(m, design.features),
     kern = kerning(studio, design)
   const glyphs = []
   let x = 0,
     last = null
-  for (const ch of text) {
-    const id = map.get(ch.codePointAt(0)) ?? 0
+  for (const { ch, id } of spell(m, design, text)) {
     const name = m.glyphs[id],
       g = studio.draw(name, design)
     if (last !== null) x += kern(last, id)

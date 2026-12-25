@@ -8,7 +8,7 @@ import { chromium } from 'playwright'
 import { serve } from './serve.mjs'
 import { engine } from '../engine/node.js'
 import { linePath } from '../engine/text.js'
-import { designs, initial, parseDesign } from '../engine/design.js'
+import { designs, initial, opening, parseDesign } from '../engine/design.js'
 import { toLine } from '../engine/link.js'
 import { headline } from '../site/fonts.js'
 
@@ -36,8 +36,10 @@ async function webp(file, png, quality = 0.9) {
   writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'))
   console.log(file)
 }
-const design = { ...initial, ...headline, name: 'My Sans' }
-async function editor(width, height, theme, act = () => {}, clip) {
+/** What the headline of the website is set in, and what the editor starts with. */
+const front = { ...initial, ...headline, name: 'My Sans' },
+  first = { ...opening, name: 'My Sans' }
+async function editor(design, width, height, theme, act = () => {}, clip) {
   const touch = width < 900
   const page = await browser.newPage({
     viewport: { width, height },
@@ -82,7 +84,7 @@ async function hero(site, theme) {
 /** Every preset sets its own name. It brings its own paper, because npm is white for everyone. */
 async function presets() {
   const studio = await engine(),
-    list = [{ label: 'Signal', values: initial }, ...designs],
+    list = [{ label: 'Signal', values: opening }, ...designs],
     columns = 3,
     [wide, high] = [400, 128]
   const names = list.map(({ label, values }, i) => {
@@ -103,12 +105,12 @@ async function presets() {
 const site = await serve('www')
 const menu = (page) => page.click('#hand')
 await Promise.all([
-  editor(1440, 900, 'dark').then((png) => webp('site/editor.webp', png)),
-  editor(780, 900, 'dark').then((png) => webp('site/editor-tablet.webp', png)),
-  editor(390, 720, 'dark').then((png) => webp('site/editor-phone.webp', png)),
+  editor(front, 1440, 900, 'dark').then((png) => webp('site/editor.webp', png)),
+  editor(front, 780, 900, 'dark').then((png) => webp('site/editor-tablet.webp', png)),
+  editor(front, 390, 720, 'dark').then((png) => webp('site/editor-phone.webp', png)),
   ...['dark', 'light'].flatMap((theme) => [
-    editor(1440, 900, theme).then((png) => webp(`docs/editor-${theme}.webp`, png)),
-    editor(1180, 503, theme, menu, { x: 0, y: 0, width: 1180, height: 290 }).then((png) =>
+    editor(first, 1440, 900, theme).then((png) => webp(`docs/editor-${theme}.webp`, png)),
+    editor(first, 1180, 503, theme, menu, { x: 0, y: 0, width: 1180, height: 290 }).then((png) =>
       webp(`docs/copy-${theme}.webp`, png),
     ),
     hero(site, theme).then((png) => webp(`docs/hero-${theme}.webp`, png)),

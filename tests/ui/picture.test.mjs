@@ -54,7 +54,7 @@ ui(
     await page.waitForSelector('#preview svg')
     await page.keyboard.press('Escape')
     await t.click('#project')
-    await t.click('#poster')
+    await t.click('#save-picture')
     await page.waitForSelector('#preview svg')
   },
   { permissions: ['clipboard-read', 'clipboard-write'], acceptDownloads: true },
@@ -69,7 +69,7 @@ ui(
       navigator.share = async (what) => (window.shared = what.files.map((f) => [f.name, f.type, f.size]))
     })
     await page.locator('#project').tap()
-    await page.locator('#poster').tap()
+    await page.locator('#save-picture').tap()
     await page.waitForSelector('#preview svg')
     assert.equal(await t.text('#pass-on'), 'Share picture')
     await page.locator('#pass-on').tap()

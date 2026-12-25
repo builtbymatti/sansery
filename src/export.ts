@@ -1,6 +1,7 @@
 import Compiler from './worker?worker&inline'
 import woffPath from 'woff2-encode-wasm/encoder.wasm?url'
 import license from '../engine/OFL.txt?raw'
+import { licenseOf } from '../engine/sources.js'
 import { packed } from './live'
 import type { Design } from './types'
 
@@ -14,7 +15,7 @@ export function download(data: BlobPart, filename: string, type = 'application/o
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 20000)
 }
-export const saveLicense = () => download(license, 'OFL.txt', 'text/plain')
+export const saveLicense = (d: Design) => download(licenseOf(d, license), 'OFL.txt', 'text/plain')
 async function encoder() {
   const response = await fetch(woffPath)
   if (!response.ok) throw Error('The web font encoder could not be loaded.')
@@ -28,7 +29,7 @@ export async function exportFiles(design: Design, format: string, options = {}) 
       (resolve, reject) => {
         job.onmessage = ({ data }) => (data.error ? reject(Error(data.error)) : resolve(data))
         job.onerror = () => reject(Error('The export could not start. Try a current browser.'))
-        job.postMessage({ design, format, options, assets: { masters: packed, woff, license } })
+        job.postMessage({ design, format, options, assets: { ...packed, woff, license } })
       },
     )
     download(result.data, result.filename, format === 'svg' ? 'image/svg+xml' : undefined)

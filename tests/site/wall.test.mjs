@@ -3,12 +3,12 @@ import { page, frames, sent, go } from './page.mjs'
 import { controls } from '../../engine/design.js'
 const keys = Object.keys(controls)
 
-page('all 33 cells respond, and a click keeps the change', async (p) => {
+page('all 45 cells respond, and a click keeps the change', async (p) => {
   await go(p, '#controls', 40)
   const cells = p.locator('.cell')
-  assert.equal(await cells.count(), 33)
-  assert.equal(keys.length, 33)
-  for (let i = 0; i < 33; i++) {
+  assert.equal(await cells.count(), 45)
+  assert.equal(keys.length, 45)
+  for (let i = 0; i < 45; i++) {
     const cell = cells.nth(i)
     await cell.scrollIntoViewIfNeeded()
     const b = await cell.boundingBox()
@@ -31,7 +31,7 @@ page('all 33 cells respond, and a click keeps the change', async (p) => {
 })
 page('the wall works with the keyboard', async (p) => {
   await go(p, '#controls')
-  await p.locator('.cell input').first().focus()
+  await p.locator('.cell input[aria-label^="Weight"]').focus()
   await p.keyboard.press('ArrowDown')
   await p.keyboard.press('ArrowRight')
   await p.keyboard.press('ArrowRight')
@@ -57,15 +57,17 @@ page(
       await send('touchEnd')
       await frames(p)
     }
-    const b = await p.locator('.cell').first().boundingBox()
+    const weight = p.locator('.cell').nth(keys.indexOf('weight')),
+      b = await weight.boundingBox()
     const x = b.x + 20,
       y = b.y + 60,
       before = await sent(p)
     await touch([x, y + 200], [x + 3, y])
     assert.deepEqual(await sent(p), before)
     assert((await p.evaluate(() => scrollY)) > 0)
-    await go(p, '#controls', 150)
-    const c = await p.locator('.cell').first().boundingBox()
+    await weight.scrollIntoViewIfNeeded()
+    await frames(p, 4)
+    const c = await weight.boundingBox()
     await touch([c.x + 60, c.y + 50], [c.x + 22, c.y + 52])
     assert((await sent(p)).weight < 400)
   },

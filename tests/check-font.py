@@ -1,11 +1,13 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["fonttools[woff]==4.69.1", "uharfbuzz>=0.45", "shapely>=2.1"]
+# dependencies = ["fonttools[woff]==4.69.1", "uharfbuzz>=0.45", "shapely>=2.1", "opentype-sanitizer==9.2.0"]
 # ///
 """Judge exported fonts with tools that share no code with the exporter.
 
 uv run tests/check-font.py builds a set of designs through the Node entry point,
-then reads them with fontTools, HarfBuzz and Shapely.
+then reads them with fontTools, HarfBuzz and Shapely, and with the sanitizer that
+browsers run on every web font. Variable fonts have to show the same letters as
+static ones, at any weight.
 """
 
 import json
@@ -14,6 +16,7 @@ import tempfile
 from io import BytesIO
 from pathlib import Path
 
+import ots
 import uharfbuzz as hb
 from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
@@ -37,14 +40,22 @@ cases = {
         ascender=80, descender=60, capHeight=40, slant=-9, squareness=60, features=["ss01", "ss06"],
         glyphs={"a": {"weight": 40, "left": 10}}, points={"n": {"3": [10, -4]}},
     ),
+    "mixed": dict(geometric=60, quirky=40, weight=620, features=["liga"]),
+    "poster": dict(poster=60, grotesque=40, weight=880, width=75, slant=12, features=["liga", "ss01"]),
+    "book": dict(humanist=65, classic=35, weight=380, optical=8, xHeight=-14, features=["ss05", "ss06"]),
 }
+# These are built as variable fonts too, and at each of the weights by themselves.
+moving = ["plain", "mixed", "poster", "book"]
+weights = [200, 330, 640, 900]
 words = "AVATAR To Ty Yo. LT Wave, fjord kv r. “Ta” 7/4 Öl Éa řa PA, F. xo wa ľ" .split()
 script = """
 import { build, engine } from './engine/node.js'
 import { initial } from './engine/design.js'
+import { writeFont } from './engine/font.js'
 import { setLine } from './engine/text.js'
+import { writeVariable } from './engine/variable.js'
 import { writeFileSync } from 'node:fs'
-const [dir, cases, words] = process.argv.slice(1)
+const [dir, cases, words, moving, weights] = process.argv.slice(1)
 const studio = await engine()
 for (const [name, patch] of Object.entries(JSON.parse(cases))) {
   const design = { ...initial, ...patch, name }
@@ -54,12 +65,15 @@ for (const [name, patch] of Object.entries(JSON.parse(cases))) {
     return glyphs.map((g, i) => ((glyphs[i + 1]?.x ?? width) - g.x) * 2)
   }
   writeFileSync(dir + '/' + name + '.json', JSON.stringify(Object.fromEntries(JSON.parse(words).map((w) => [w, line(w)]))))
+  if (!JSON.parse(moving).includes(name)) continue
+  writeFileSync(dir + '/' + name + '.variable.ttf', writeVariable(studio, design))
+  for (const weight of JSON.parse(weights))
+    writeFileSync(dir + '/' + name + '.' + weight + '.ttf', writeFont(studio, { ...design, weight }))
 }
 """
 dir = Path(tempfile.mkdtemp())
-subprocess.run(
-    ["node", "--input-type=module", "-e", script, str(dir), json.dumps(cases), json.dumps(words)], cwd=ROOT, check=True
-)
+parts = [json.dumps(x) for x in (cases, words, moving, weights)]
+subprocess.run(["node", "--input-type=module", "-e", script, str(dir), *parts], cwd=ROOT, check=True)
 
 
 class Rings(BasePen):
@@ -208,6 +222,36 @@ for name, patch in cases.items():
             if abs(adv - want) > 7:
                 problems.append((name, "editor and font differ", w, adv, want))
     print(name, len(data), "bytes", len(font["GPOS"].table.LookupList.Lookup), "lookups", len((dir / f"{name}.woff2").read_bytes()), "as WOFF2")
+for name in moving:
+    data = (dir / f"{name}.variable.ttf").read_bytes()
+    font = TTFont(BytesIO(data), checkChecksums=2)
+    for tag in font.keys():
+        font[tag]
+    axis = font["fvar"].axes[0]
+    assert (axis.axisTag, axis.minValue, axis.defaultValue, axis.maxValue) == ("wght", 200, 400, 900)
+    assert font["maxp"].numGlyphs == 796 and len(font["gvar"].variations) == 796
+    worst = [0, 0]
+    for weight in weights:
+        still = (dir / f"{name}.{weight}.ttf").read_bytes()
+        (a, _), (b, _) = hb_font(data, {"wght": weight}), hb_font(still)
+        for w in words:
+            for (g, x, *_), (h, y, *_) in zip(shape(a, w), shape(b, w), strict=True):
+                worst[0] = max(worst[0], abs(x - y))
+                if g != h or abs(x - y) > 8:
+                    problems.append((name, "variable width", weight, w, font.getGlyphName(g), x, y))
+        move, stay = font.getGlyphSet(location={"wght": weight}), TTFont(BytesIO(still)).getGlyphSet()
+        for g in [font.getBestCmap()[ord(ch)] for ch in "HOnoagesRQ&8éßkWð€"] + ["a.ss05", "g.ss06"]:
+            p, q = ink(move, g), ink(stay, g)
+            off = p.symmetric_difference(q).area / q.area
+            worst[1] = max(worst[1], off)
+            if off > 0.02:
+                problems.append((name, "variable letter", weight, g, round(off, 4)))
+    print(name, len(data), "bytes as a variable font, widths within", worst[0], "units, ink within", f"{worst[1]:.2%}")
+for path in sorted([*dir.glob("*.ttf"), *dir.glob("*.woff2")]):
+    judged = ots.sanitize(str(path), capture_output=True)
+    said = (judged.stdout + judged.stderr).decode().strip()
+    if judged.returncode or said != "File sanitized successfully!":
+        problems.append((path.name, "browsers may refuse it", said[:200]))
 for p in problems[:30]:
     print("PROBLEM", *p)
 assert not problems, f"{len(problems)} problems"

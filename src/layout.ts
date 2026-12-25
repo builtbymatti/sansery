@@ -23,6 +23,18 @@ const card = (k: string) => {
   <div class="track"><input type="range" aria-describedby="hint-${k}" id="${k}" min="${min}" max="${max}" step="1" title="Double-click to reset"/></div>
 </div>`
 }
+/** One card for all typefaces that letters are mixed from. */
+const atlas = `<div class="mixer" id="atlas">
+  <div class="atlas-head"><span>Skeleton</span>
+    <button class="back" aria-label="Reset the skeleton" hidden>${icon('reset', 16)}</button>
+    <button id="shares" aria-expanded="false"><span></span>${icon('sliders', 16)}</button>
+    <button class="hold" aria-label="Lock the skeleton" aria-pressed="false">${icon('open', 16)}</button>
+  </div>
+  <div id="field-of-type"><button id="aim" role="slider" aria-label="Skeleton, a mix of typefaces" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></button></div>
+</div>`
+/** The usual drawing of a letter, or letters that stay apart. */
+const plain = (ch: string) => (ch.length > 1 ? 'Every letter apart' : 'Standard ' + ch)
+const extra: Record<string, string> = { liga: 'Ligatures, and arrows typed as -> or <-' }
 /** Where the imprint is. Only the editor on sansery.com has one. */
 export const legal = document.querySelector<HTMLMetaElement>('meta[name=legal]')?.content
 export const layout = `
@@ -41,7 +53,7 @@ export const layout = `
       <div id="recent" role="group" aria-label="Recent typefaces"></div>
       ${item('id="open"', 'folder', 'Open file', { key: '⌘O' })}
       ${item('id="save"', 'download', 'Save as file', { key: '⌘S' })}
-      ${item('id="poster"', 'picture', 'Save as picture', { key: 'P' })}
+      ${item('id="save-picture"', 'picture', 'Save as picture', { key: 'P' })}
       ${item('id="recipe"', 'braces', 'Edit as text')}
       <hr>
       ${item('id="swap"', 'invert', 'Swap black and white', { key: 'D' })}
@@ -151,7 +163,7 @@ export const layout = `
       ${btn('earlier', 'left', 'Scroll back')}${btn('later', 'right', 'Scroll on')}
     </div>
    </div>
-   <section class="rail" id="axes" aria-label="Controls">${[...Object.keys(controls), ...Object.keys(bearings)].map(card).join('')}</section>
+   <section class="rail" id="axes" aria-label="Controls">${atlas}${[...Object.keys(controls), ...Object.keys(bearings)].map(card).join('')}</section>
    <section class="rail" id="options" aria-label="Alternates" hidden>${Object.entries(alternates)
      .map(
        ([key, [ch, label]]) =>
@@ -160,7 +172,7 @@ export const layout = `
          ]
            .map(
              (on) =>
-               `<button data-on="${on}" aria-label="${on ? label : 'Standard ' + ch}" title="${on ? label : 'Standard ' + ch}"><svg aria-hidden="true"></svg></button>`,
+               `<button data-on="${on}" aria-label="${on ? label : plain(ch)}" title="${on ? (extra[key] ?? label) : plain(ch)}"><svg aria-hidden="true"></svg></button>`,
            )
            .join('')}</div><span>${label}</span></div>`,
      )

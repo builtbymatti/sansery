@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { alternates, controls, designs, groups } from '../engine/design.js'
+import { sources } from '../engine/sources.js'
 import { asks, home, install, line, own, source, tools } from '../site/agents.js'
 import { guide, topics } from '../agent/guide.js'
 
@@ -115,10 +116,11 @@ ${asks.map((a) => `- ${a.text}`).join('\n')}
 
 ## What it does
 
+- Letters are mixed from ${Object.keys(sources).length} open typefaces, from Art Deco to road signs. So two designs can look nothing alike.
 - ${count} controls change the whole typeface at once: ${Object.values(groups).join(', ').toLowerCase()}. Most of them work on a single letter too.
-- 797 glyphs for 568 characters, mostly Latin, with accents and numbers.
+- 796 glyphs for 567 characters, mostly Latin, with accents and numbers.
 - Every version has a link that opens it in the editor, where anyone who has the link can change it by hand.
-- It saves TTF, WOFF2 and CSS with a test page, a family with italics, a word as SVG, or a picture for sharing.
+- It saves TTF, WOFF2 and CSS with a test page, a variable font with every weight, a family with italics, a word as SVG, or a picture for sharing.
 - The fonts are under the SIL Open Font License. They can be used commercially.
 
 ## Links
@@ -147,10 +149,11 @@ ${home}editor/ is a font editor for people. It needs a browser with JavaScript. 
 Everything after \`#\` is the design. Browsers don't send that part to the server. You can write such a link without any tool and send it to a person:
 
 \`\`\`text
-${home}editor/#name=Canal+Sans&weight=700&width=88&traps=80&features=ss05
+${home}editor/#name=Canal+Sans&grotesque=65&quirky=35&weight=700&width=88&features=ss05
 \`\`\`
 
 - \`name\` comes first. Spaces are written as \`+\`.
+- Then choose the skeleton: one typeface from the list below, or two or three that add up to 100. A design without one is drawn neutral, and neutral designs look alike.
 - Controls you leave out keep their normal value. A setting the editor doesn't know is left out, and the editor says so.
 - \`a:weight=30\` changes a control for one letter, as an offset.
 - \`features\` takes a list with commas: ${Object.entries(alternates)
@@ -184,7 +187,7 @@ ${more}
 
 const skill = `---
 name: sansery
-description: Draw a custom sans serif typeface and save it as font files (TTF, WOFF2, CSS) with the Sansery MCP server. Use when someone wants their own font, a headline or brand typeface, or sends a Sansery link.
+description: Draw a custom sans serif typeface and save it as font files (TTF, WOFF2, CSS, also variable) with the Sansery MCP server. Use when someone wants their own font, a headline or brand typeface, or sends a Sansery link.
 ---
 
 # Sansery
@@ -196,7 +199,7 @@ ${tools.map(([name, does]) => `- \`${name}\` ${does}`).join('\n')}
 ## How to work
 
 1. Call \`read_guide\` and \`describe_studio\` once. The guide has tested starting points under the topic \`recipes\`.
-2. Call \`design_typeface\` with one clear idea and a few changes that answer the request. Ask only if you don't know what the font is for.
+2. Call \`design_typeface\` with one clear idea: a skeleton of one or two typefaces that suits it, and a few changes that answer the request. Ask only if you don't know what the font is for.
 3. Call \`check_typeface\` for what the font is for, then \`proof_typeface\` with words from the person's own project. Look at the picture before you show it.
 4. Send the picture together with the link from the result. The person can change the design by hand there.
 5. Change it in small steps. Pass the link of the last version each time, and send a new picture and link.
@@ -206,8 +209,8 @@ ${tools.map(([name, does]) => `- \`${name}\` ${does}`).join('\n')}
 ## Limits
 
 - Sans serif only, mostly Latin. You cannot load other fonts.
-- One file per style, no variable font, no hinting.
-- The fonts are under the SIL Open Font License. Keep OFL.txt next to them. The name must not contain "Mona".
+- The files have no hinting, so small text can look rough on Windows.
+- The fonts are under the SIL Open Font License. Keep OFL.txt next to them. The name must not contain "Mona" or "Josefin Sans".
 `
 
 const llms = `# Sansery

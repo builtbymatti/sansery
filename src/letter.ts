@@ -6,8 +6,9 @@ import { live } from './specimen'
 import { bounds } from '../engine/geometry.js'
 import { fromPoints } from '../engine/geometry.js'
 import { pathData } from '../engine/text.js'
-import { stem } from '../engine/outline.js'
-import { resetValue, scope, setScope, setValue, valueOf } from './dock'
+import { reshaped, stem } from '../engine/outline.js'
+import { setScope } from './dock'
+import { resetValue, scope, setValue, valueOf } from './values'
 import { clamp, type Design, type Glyph, type Move } from './types'
 
 let visible = () => true
@@ -133,7 +134,7 @@ function paint(d: Design) {
         arms += `M${r1(X(xs[i]))} ${r1(Y(ys[i]))}L${r1(X(xs[next]))} ${r1(Y(ys[next]))}`
       const x = r1(X(xs[i])),
         y = r1(Y(ys[i])),
-        moved = d.points[g.name]?.[i]
+        moved = d.points[g.places]?.[i]
       const mark = isOn[i]
         ? `<path d="M${x - 3.5} ${y - 3.5}h7v7h-7Z"/>`
         : `<circle cx="${x}" cy="${y}" r="3.1"/>`
@@ -213,9 +214,9 @@ function panel(g: Glyph, d: Design) {
       ['#point-y', ys[one]],
     ] as const)
       if (document.activeElement !== input(field)) input(field).value = String(Math.round(v))
-    $<HTMLButtonElement>('#point-reset').disabled = ![...chosen].some((i) => d.points[g.name]?.[i])
+    $<HTMLButtonElement>('#point-reset').disabled = ![...chosen].some((i) => d.points[g.places]?.[i])
   }
-  $('#clear-letter').hidden = !(d.points[g.name] || d.glyphs[stem(g.name)])
+  $('#clear-letter').hidden = !(reshaped(d.points, g.name).length || d.glyphs[stem(g.name)])
 }
 const charOf = (name: string): string => {
   const id = studio.m.ids.get(name)
@@ -225,7 +226,7 @@ const charOf = (name: string): string => {
   return name === 'dotlessi' ? 'ı' : base !== name && studio.m.ids.has(base) ? charOf(base) : ''
 }
 
-type Base = { name: string; edits: Record<string, Move>; set: Map<number, number>; g: Glyph }
+type Base = { places: string; edits: Record<string, Move>; set: Map<number, number>; g: Glyph }
 /** Which points travel, and where they were when the gesture began. */
 function snapshot(): Base {
   const g = glyph(doc.design),
@@ -236,7 +237,7 @@ function snapshot(): Base {
     // Handles follow the point they belong to.
     for (const k of around(g, i)) if (!g.points!.on[k] && !chosen.has(k)) set.set(k, 1)
   }
-  return { name: g.name, edits: doc.design.points[g.name] ?? {}, set, g }
+  return { places: g.places, edits: doc.design.points[g.places] ?? {}, set, g }
 }
 function move(dx: number, dy: number, base: Base) {
   const edits = { ...base.edits }
@@ -265,16 +266,16 @@ function move(dx: number, dy: number, base: Base) {
         put(far, xs[k] + (vx / n) * reach - xs[far], ys[k] + (vy / n) * reach - ys[far])
       }
   }
-  const points = { ...doc.design.points, [base.name]: edits }
-  if (!Object.keys(edits).length) delete points[base.name]
+  const points = { ...doc.design.points, [base.places]: edits }
+  if (!Object.keys(edits).length) delete points[base.places]
   change({ points }, true)
 }
 function resetPoints() {
-  const name = nameNow(),
-    edits = { ...doc.design.points[name] }
+  const { places } = glyph(doc.design),
+    edits = { ...doc.design.points[places] }
   for (const i of chosen) delete edits[i]
-  const points = { ...doc.design.points, [name]: edits }
-  if (!Object.keys(edits).length) delete points[name]
+  const points = { ...doc.design.points, [places]: edits }
+  if (!Object.keys(edits).length) delete points[places]
   change({ points })
 }
 /** Pull the leading point onto height lines and other points. */
@@ -620,7 +621,7 @@ export function startLetter(isVisible: () => boolean) {
       glyphs = { ...doc.design.glyphs },
       points = { ...doc.design.points }
     delete glyphs[stem(name)]
-    delete points[name]
+    for (const places of reshaped(points, name)) delete points[places]
     chosen.clear()
     change({ glyphs, points })
     notify('This letter follows the family again')

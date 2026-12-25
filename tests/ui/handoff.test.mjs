@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { ui } from './browser.mjs'
 import { serve } from '../../scripts/serve.mjs'
 import { publicEditor, readDesign, toLine } from '../../engine/link.js'
-import { initial, parseDesign } from '../../engine/design.js'
+import { initial, opening, parseDesign } from '../../engine/design.js'
 
 const canal = parseDesign({
   ...initial,
@@ -238,7 +238,7 @@ ui('changed values are listed and go back with one click', async (t) => {
     page.locator('.axis:not([hidden])').evaluateAll((list) => list.map((n) => n.dataset.key))
   assert.deepEqual(await cards(), ['weight', 'corner'])
   await page.click('[data-key="weight"] .back')
-  assert.equal(await t.value('weight'), initial.weight)
+  assert.equal(await t.value('weight'), opening.weight)
   assert.equal(await page.evaluate(() => document.activeElement.id), 'weight')
   assert(!(await page.locator('[data-key="weight"] .back').isVisible()))
   assert.deepEqual(await cards(), ['weight', 'corner'], 'cards stay under the hand')

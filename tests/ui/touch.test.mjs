@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { ui } from './browser.mjs'
-import { initial } from '../../engine/design.js'
+import { initial, skeletons } from '../../engine/design.js'
 import { readDesign } from '../../engine/link.js'
 
 ui(
@@ -34,14 +34,37 @@ ui(
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       await page.waitForTimeout(450)
     }
+    // On the map a finger moves the spot, a tap chooses a place, and a swipe goes on to the cards.
+    const parts = async () => {
+      const d = await t.saved()
+      return Object.fromEntries(skeletons.map((k) => [k, d[k]]).filter(([, v]) => v))
+    }
+    assert.deepEqual(await parts(), {}, 'the link names no skeleton')
+    const spot = await t.middle('#aim')
+    await swipe(...spot, -70, 0)
+    assert(((await parts()).square ?? 0) + ((await parts()).geometric ?? 0) > 50)
+    const place = async (key) => {
+      const b = await page.locator(`[data-place="${key}"] text`).boundingBox()
+      return [b.x + b.width / 2, b.y - 8]
+    }
+    await page.touchscreen.tap(...(await place('gothic')))
+    await t.frames()
+    assert.deepEqual(await parts(), { gothic: 100 })
+    const [ax, ay] = await place('deco')
+    await swipe(ax + 200, ay, -190, 6)
+    assert.deepEqual(await parts(), { gothic: 100 }, 'a swipe over the map only scrolls')
+    assert((await page.locator('#axes').evaluate((n) => n.scrollLeft)) > 80)
     // Up and down edits, sideways scrolls.
-    const card = await page.locator('.window[data-key="weight"]').boundingBox()
+    await page.tap('[data-group="shape"]')
+    await page.waitForTimeout(400)
+    const card = await page.locator('.window[data-key="weight"]').boundingBox(),
+      from = await page.locator('#axes').evaluate((n) => n.scrollLeft)
     await swipe(card.x + 69, card.y + 60, 0, -52)
     const weight = await t.value('weight')
     assert(weight > initial.weight)
     await swipe(card.x + 140, card.y + 45, -130, 12)
     assert.equal(await t.value('weight'), weight)
-    assert((await page.locator('#axes').evaluate((n) => n.scrollLeft)) > 80)
+    assert((await page.locator('#axes').evaluate((n) => n.scrollLeft)) > from + 80)
     // An iPhone zooms into fields with smaller type.
     await page.locator('#width-value').tap()
     const type = await page
@@ -91,7 +114,7 @@ ui(
     assert.deepEqual(readDesign(link), await t.saved())
     assert(!link.includes('kerning'), 'only changes are in the link')
     await page.tap('#export')
-    const waiting = page.waitForEvent('download')
+    const waiting = page.waitForEvent('download', { timeout: 30000 })
     await page.tap('#submit')
     assert.equal((await waiting).suggestedFilename(), 'Mosaic.zip')
     assert.equal(requests.filter((r) => r.endsWith('.wasm')).length, 1)

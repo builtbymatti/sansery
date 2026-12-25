@@ -896,6 +896,8 @@ input::placeholder {
 .rail {
   --gap: 14px;
   --n: 6;
+  /* The head of a card, and of the map beside it. */
+  --card-head: 42px;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: calc((100% - var(--gap) * (var(--n) - 1)) / var(--n));
@@ -931,7 +933,7 @@ input::placeholder {
 .axis {
   position: relative;
   display: grid;
-  grid-template-rows: 42px minmax(0, 1fr) 29px 26px;
+  grid-template-rows: var(--card-head) minmax(0, 1fr) 29px 26px;
   overflow: hidden;
   padding-bottom: 7px;
   isolation: isolate;
@@ -1318,6 +1320,145 @@ input::placeholder {
 }
 .mixing #spot {
   cursor: grabbing;
+}
+
+/* The map of typefaces */
+#atlas {
+  grid-template-rows: var(--card-head) minmax(0, 1fr);
+}
+.atlas-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 11px 0 16px;
+  font-weight: 510;
+}
+#shares {
+  height: 28px;
+  min-width: 0;
+  margin-left: auto;
+  padding: 0 8px;
+  font-weight: 400;
+  color: var(--dim);
+  flex-shrink: 1;
+}
+#shares span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#shares b {
+  font: 12px Mono;
+  letter-spacing: -0.035em;
+  color: var(--text);
+}
+#shares i {
+  display: inline-block;
+  width: 10px;
+}
+#shares[aria-expanded='true'],
+.edited #shares {
+  color: var(--text);
+}
+#atlas .hold {
+  margin-left: 2px;
+}
+#atlas .back {
+  margin: 0 0 0 8px;
+}
+#field-of-type {
+  --u: 1;
+  position: relative;
+  min-height: 0;
+  background: var(--panel);
+  cursor: crosshair;
+  touch-action: pan-x;
+  user-select: none;
+}
+#places {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* Everything on the map has a clear edge, so lines pass behind it. */
+[data-place] {
+  --part: 0;
+  fill: color-mix(in srgb, var(--ink) calc(var(--part) * 100%), var(--sub));
+  stroke: var(--panel);
+  stroke-width: 9px;
+  paint-order: stroke;
+  transition: fill 0.12s;
+}
+[data-place] path {
+  vector-effect: non-scaling-stroke;
+}
+[data-place] text {
+  font-size: calc(11px * max(0.92, min(1, var(--u))));
+  letter-spacing: 0;
+  text-anchor: middle;
+  stroke-width: 6px;
+}
+#lines {
+  fill: none;
+  stroke: var(--sub);
+  stroke-width: 1.5;
+}
+#plate {
+  display: none;
+  fill: var(--sel);
+}
+.alone #plate {
+  display: block;
+}
+.alone [data-place] {
+  stroke: none;
+}
+/* The knob of the sliders, with room around it for fingers. */
+#aim {
+  --knob: 12px;
+  position: absolute;
+  top: -22px;
+  left: -22px;
+  width: 44px;
+  height: 44px;
+  cursor: grab;
+  touch-action: none;
+  transition: none;
+}
+#aim:before {
+  content: '';
+  width: var(--knob);
+  height: var(--knob);
+  border-radius: 50%;
+  background: var(--text);
+}
+#aim:focus-visible {
+  outline: none;
+}
+#aim:focus-visible:not(.held):before {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+#aim.docked:before {
+  position: absolute;
+  top: calc(22px + var(--rise));
+  left: calc(22px - var(--wide) / 2);
+  width: var(--wide);
+  height: var(--tall);
+  border-radius: 9px;
+  background: none;
+}
+.mixing,
+.mixing #aim {
+  cursor: grabbing;
+}
+.locked #field-of-type,
+.locked #aim {
+  cursor: default;
+}
+.locked #places,
+.locked #aim {
+  opacity: 0.42;
 }
 
 /* Variations */
@@ -1972,8 +2113,11 @@ kbd {
   }
 }
 @media (min-height: 980px) {
+  .rail {
+    --card-head: 48px;
+  }
   .axis {
-    grid-template-rows: 48px minmax(0, 1fr) 33px 31px;
+    grid-template-rows: var(--card-head) minmax(0, 1fr) 33px 31px;
     padding-bottom: 10px;
   }
   .explain {
@@ -2009,6 +2153,9 @@ kbd {
   .rail {
     --n: 4;
   }
+  #atlas {
+    grid-column: span 2;
+  }
   #brand span {
     display: none;
   }
@@ -2035,8 +2182,11 @@ kbd {
     --card: clamp(165px, 24.7dvh, 195px);
     --space: 17px;
   }
+  .rail {
+    --card-head: 36px;
+  }
   .axis {
-    grid-template-rows: 36px minmax(0, 1fr) 26px 23px;
+    grid-template-rows: var(--card-head) minmax(0, 1fr) 26px 23px;
     padding-bottom: 6px;
   }
   .mixer {
@@ -2156,8 +2306,24 @@ kbd {
   .mixer {
     grid-column: span 2;
   }
-  .corner-row > span:not(.pick) {
+  .corner-row > span:not(.pick),
+  .atlas-head > span {
     display: none;
+  }
+  .atlas-head {
+    padding: 0 6px 0 7px;
+  }
+  #shares {
+    margin-left: 0;
+    font-size: 13.5px;
+  }
+  #atlas .back {
+    order: 1;
+    margin-left: 0;
+  }
+  #atlas .hold {
+    order: 2;
+    margin-left: auto;
   }
   .tools {
     gap: 15px;
@@ -2204,6 +2370,13 @@ kbd {
   .rail {
     --n: 1.5;
   }
+  /* The map takes the whole width, and no more. */
+  #axes:has(> #atlas:first-child:not([hidden])) {
+    grid-template-columns: 100%;
+  }
+  #atlas:first-child {
+    grid-column: span 1;
+  }
   .identity .sep,
   .actions .sep {
     display: none;
@@ -2232,8 +2405,11 @@ kbd {
     --space: 10px;
     --rail-head: 42px;
   }
+  .rail {
+    --card-head: 32px;
+  }
   .axis {
-    grid-template-rows: 32px minmax(0, 1fr) 24px 22px;
+    grid-template-rows: var(--card-head) minmax(0, 1fr) 24px 22px;
     padding-bottom: 5px;
   }
   #editor,

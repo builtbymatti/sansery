@@ -2,8 +2,8 @@
  * A typeface as a poster, for showing it around. The engine draws every letter as an outline, so the
  * editor and an agent make the same picture and no font has to be installed.
  */
+import { charmap } from './characters.js'
 import { initial, parseDesign } from './design.js'
-import { charmap } from './font.js'
 import { bounds } from './geometry.js'
 import { linePath, setLine } from './text.js'
 
